@@ -3,7 +3,7 @@ import axios from 'axios';
 import ColumnFilters from '@/components/ColumnFilters.vue';
 import Pagination from '@/components/Pagination.vue';
 import UserFilter from '@/components/UserFilter.vue';
-import { onBeforeMount, ref, watch } from 'vue';
+import { computed, onBeforeMount, ref, watch } from 'vue';
 
 const statuses = {
   created: "Создан",
@@ -25,6 +25,10 @@ const filters = ref({});
 const page = ref(1);
 const total = ref(0);
 const selectedUser = ref("");
+const exportUrl = computed(() => axios.getUri({
+  url: '/api/orders/export/',
+  params: { ...filters.value, user: selectedUser.value },
+}));
 const stats = ref(null);
 
 const orders = ref([]);
@@ -181,6 +185,7 @@ watch([selectedUser, filters], () => fetchOrders(1));
     </form>
 
     <ColumnFilters :fields="filterFields" :apply-filters="values => filters = values" />
+    <a :href="exportUrl" class="btn btn-success mb-3">Скачать Excel</a>
     <div class="card shadow-sm">
       <div v-if="stats" class="card-header">
         Всего заказов: {{ stats.total }} · Завершено: {{ stats.completed }} ·

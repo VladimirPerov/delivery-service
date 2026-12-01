@@ -1,3 +1,6 @@
+from io import BytesIO
+
+from openpyxl import Workbook
 from rest_framework.viewsets import GenericViewSet
 from rest_framework import mixins, viewsets
 from rest_framework.decorators import action
@@ -7,6 +10,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.exceptions import ValidationError
 
 from django.db.models import Avg, Count, Q, Sum
+from django.http import FileResponse
 
 from django.contrib.auth.models import User
 from django.contrib.auth import logout as django_logout
@@ -158,6 +162,35 @@ class OrderViewSet(viewsets.ModelViewSet):
         stats = orders.aggregate(total=Count('id'), average_total=Avg('total_price'))
         stats['completed'] = orders.filter(status=Order.OrderStatus.COMPLETED).count()
         return Response(stats)
+
+    @action(detail=False, methods=['GET'])
+    def export(self, request):
+        orders = self.filter_queryset(self.get_queryset()).order_by('id')
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = 'Заказы'
+        sheet.append(['Номер заказа', 'Сумма, ₽', 'Статус', 'Клиент', 'Адрес', 'Телефон', 'Комментарий'])
+
+        for order in orders:
+            profile = getattr(order.client, 'profile', None)
+            sheet.append([
+                order.id,
+                order.total_price,
+                order.get_status_display(),
+                order.client.username if order.client else '',
+                order.delivery_adress,
+                profile.phone if profile else '',
+                order.comment,
+            ])
+
+        for row in sheet.iter_rows(min_row=2, min_col=4):
+            for cell in row:
+                cell.data_type = 's'
+
+        buffer = BytesIO()
+        workbook.save(buffer)
+        buffer.seek(0)
+        return FileResponse(buffer, as_attachment=True, filename='orders.xlsx')
 
 
 class OrderItemViewSet(viewsets.ModelViewSet):
