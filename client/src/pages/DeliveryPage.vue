@@ -200,7 +200,7 @@ watch([selectedUser, filters], () => fetchDeliveries(1));
       </div>
     </form>
 
-    <ColumnFilters :fields="filterFields" @apply="filters = $event" />
+    <ColumnFilters :fields="filterFields" :apply-filters="values => filters = values" />
     <div class="card shadow-sm">
       <div v-if="stats" class="card-header">
         Всего доставок: {{ stats.total }} · В пути: {{ stats.in_transit }} · Доставлено: {{ stats.delivered }}

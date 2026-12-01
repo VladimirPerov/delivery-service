@@ -162,7 +162,7 @@ watch([selectedUser, filters], () => fetchOrderItems(1));
       </div>
     </form>
 
-    <ColumnFilters :fields="filterFields" @apply="filters = $event" />
+    <ColumnFilters :fields="filterFields" :apply-filters="values => filters = values" />
     <div class="card shadow-sm">
       <div v-if="stats" class="card-header">
         Всего позиций: {{ stats.total }} · Всего единиц: {{ stats.total_quantity }}

@@ -35,7 +35,6 @@ def make_picture(text):
 
 
 class Command(BaseCommand):
-    @transaction.atomic
     def handle(self, *args, **options):
         fake = Faker(['ru_RU'])
         customers = []
@@ -63,9 +62,7 @@ class Command(BaseCommand):
         groups = list(CATALOG)
         for i in range(1000):
             group = choice(groups)
-            author = choice(customers)
             category = Category.objects.create(
-                user=author,
                 name=f'{group} №{i + 1}',
                 description=f'Подборка товаров: {group}.',
             )
@@ -76,7 +73,6 @@ class Command(BaseCommand):
             name = choice(CATALOG[group])
             weight = choice((200, 300, 400, 500, 750, 1000))
             product = Product.objects.create(
-                user=author,
                 category=category,
                 name=f'{name}, {weight} г',
                 description=f'{name}. Масса упаковки {weight} г.',
@@ -85,7 +81,7 @@ class Command(BaseCommand):
             )
             products.append(product)
             for number in range(1, randint(1, 6) + 1):
-                picture = ProductPicture(product=product, user=author)
+                picture = ProductPicture(product=product)
                 filename = f'generated/product-{product.id}-{number}.jpg'
                 file = make_picture(f'Product {product.id} - photo {number}')
                 picture.picture.save(filename, file)
@@ -107,7 +103,7 @@ class Command(BaseCommand):
                 comment=choice(('', 'Позвонить перед доставкой', 'Оставить у двери')),
             )
             OrderItem.objects.create(
-                user=customer, order=order, product=product,
+                order=order, product=product,
                 quantity=quantity, price_at_time=product.price,
             )
             Payment.objects.create(

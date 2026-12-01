@@ -61,35 +61,23 @@ class ProfileSerializer(serializers.ModelSerializer):
 
 
 class CategorySerializer(serializers.ModelSerializer):
-    def create(self, validated_data):
-        return super().create(with_request_author(validated_data, self.context))
-
     class Meta:
         model = Category
         fields = "__all__"
-        read_only_fields = ['user']
 
 
 class ProductPictureSerializer(serializers.ModelSerializer):
-    def create(self, validated_data):
-        return super().create(with_request_author(validated_data, self.context))
-
     class Meta:
         model = ProductPicture
         fields = "__all__"
-        read_only_fields = ['user']
 
 
 class ProductSerializer(serializers.ModelSerializer):
     pictures = ProductPictureSerializer(many=True, read_only=True)
 
-    def create(self, validated_data):
-        return super().create(with_request_author(validated_data, self.context))
-
     class Meta:
         model = Product
         fields = "__all__"
-        read_only_fields = ['user']
 
 
 class OrderSerializer(serializers.ModelSerializer):
@@ -123,13 +111,9 @@ class OrderItemSerializer(serializers.ModelSerializer):
     def get_fields(self):
         return restrict_related_fields(self, super().get_fields())
 
-    def create(self, validated_data):
-        return super().create(with_request_author(validated_data, self.context))
-
     class Meta:
         model = OrderItem
         fields = "__all__"
-        read_only_fields = ['user']
 
 
 class DeliverySerializer(serializers.ModelSerializer):

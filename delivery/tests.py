@@ -29,14 +29,16 @@ class UserDataAccessTestCase(TestCase):
             ('product-pictures', ProductPicture),
             ('order-items', OrderItem), ('deliveries', Delivery), ('payments', Payment),
         ]:
-            if model in (OrderItem, Delivery, Payment):
+            if model == OrderItem:
+                own = baker.make(model, order=own_order)
+                other = baker.make(model, order=other_order)
+                baker.make(model, order=old_order)
+            elif model in (Delivery, Payment):
                 own = baker.make(model, user=self.user, order=own_order)
                 other = baker.make(model, user=self.other, order=other_order)
                 baker.make(model, user=None, order=old_order)
             else:
-                own = baker.make(model, user=self.user)
-                other = baker.make(model, user=self.other)
-                baker.make(model, user=None)
+                own, other = baker.make(model, _quantity=2)
             self.records.append((endpoint, model, own, other))
 
     def test_anonymous_cannot_read_data(self):
@@ -70,17 +72,19 @@ class UserDataAccessTestCase(TestCase):
                 assert model.objects.filter(id=other.id).exists()
 
     def test_shared_catalog_uses_the_same_access_for_editing(self):
-        product = baker.make(Product, user=self.other, category=baker.make(Category, user=self.other))
+        product = baker.make(Product, category=baker.make(Category))
         response = self.client.patch(f'/api/products/{product.id}/', {
             'name': 'Updated product', 'category': product.category_id,
         }, format='json')
         assert response.status_code == 200
         product.refresh_from_db()
         assert product.name == 'Updated product'
-        assert product.user_id == self.other.id
+        assert 'user' not in response.json()
 
     def test_owner_cannot_be_changed(self):
         for endpoint, model, own, other in self.records:
+            if model in (Category, Product, ProductPicture, OrderItem):
+                continue
             with self.subTest(endpoint=endpoint):
                 response = self.client.patch(f'/api/{endpoint}/{own.id}/', {
                     'user': self.other.id,
@@ -98,19 +102,22 @@ class UserDataAccessTestCase(TestCase):
                 assert len(response.json()) == model.objects.count()
                 response = self.client.get(f'/api/{endpoint}/', {'user': self.other.id})
                 assert response.status_code == 200
+                if model in (Category, Product, ProductPicture):
+                    assert len(response.json()) == model.objects.count()
+                    continue
                 assert [item['id'] for item in response.json()] == [other.id]
                 response = self.client.get(f'/api/{endpoint}/', {'user': 'invalid'})
                 assert response.status_code == 400
 
     def test_creator_is_assigned_automatically(self):
-        response = self.client.post('/api/categories/', {
-            'name': 'Own category', 'description': 'Test', 'user': self.other.id,
+        response = self.client.post('/api/orders/', {
+            'delivery_adress': 'Address', 'comment': 'Test', 'user': self.other.id,
         }, format='json')
         assert response.status_code == 201
-        assert Category.objects.get(id=response.json()['id']).user_id == self.user.id
+        assert Order.objects.get(id=response.json()['id']).user_id == self.user.id
 
     def test_foreign_related_records_cannot_be_used(self):
-        product = baker.make(Product, user=self.other)
+        product = baker.make(Product)
         order = baker.make(Order, user=self.other, client=self.other)
         requests = [
             ('order-items', {'order': order.id, 'product': product.id, 'quantity': 1}, 'order'),
@@ -125,9 +132,9 @@ class UserDataAccessTestCase(TestCase):
                 assert field in response.json()
 
     def test_shared_product_includes_all_of_its_pictures(self):
-        product = baker.make(Product, user=self.user)
-        own_picture = baker.make(ProductPicture, product=product, user=self.user)
-        other_picture = baker.make(ProductPicture, product=product, user=self.other)
+        product = baker.make(Product)
+        own_picture = baker.make(ProductPicture, product=product)
+        other_picture = baker.make(ProductPicture, product=product)
 
         response = self.client.get(f'/api/products/{product.id}/')
         assert response.status_code == 200
@@ -138,7 +145,7 @@ class UserDataAccessTestCase(TestCase):
         self.user.profile.phone = '+79990001234'
         self.user.profile.save()
         order = baker.make(Order, user=self.other, client=self.user)
-        item = baker.make(OrderItem, order=order, user=self.other)
+        item = baker.make(OrderItem, order=order)
         payment = baker.make(Payment, order=order, user=courier)
         order_url = f'/api/orders/{order.id}/'
         item_url = f'/api/order-items/{item.id}/'
@@ -184,7 +191,7 @@ class UserDataAccessTestCase(TestCase):
         order = Order.objects.get(id=order_id)
         assert order.client_id == order.user_id == self.user.id
 
-        product = baker.make(Product, user=self.other)
+        product = baker.make(Product)
         response = self.client.post('/api/order-items/', {
             'order': order_id, 'product': product.id, 'quantity': 1,
         }, format='json')
@@ -199,8 +206,8 @@ class UserDataAccessTestCase(TestCase):
         assert self.client.post('/api/users/', {}, format='json').status_code == 405
 
     def test_html_product_list_has_the_same_access_rules(self):
-        own = baker.make(Product, user=self.user, name='own-visible-product')
-        other = baker.make(Product, user=self.other, name='other-shared-product')
+        own = baker.make(Product, name='own-visible-product')
+        other = baker.make(Product, name='other-shared-product')
         self.client.force_login(self.user)
         response = self.client.get('/')
         assert own.name in response.content.decode()

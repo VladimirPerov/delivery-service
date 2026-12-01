@@ -178,7 +178,7 @@ watch([selectedUser, filters], () => fetchPayments(1));
       </div>
     </form>
 
-    <ColumnFilters :fields="filterFields" @apply="applyFilters" />
+    <ColumnFilters :fields="filterFields" :apply-filters="applyFilters" />
     <div class="card shadow-sm">
       <div v-if="stats" class="card-header">
         Всего платежей: {{ stats.total }} · Сумма оплаченных: {{ Number(stats.paid_amount).toFixed(2) }} ₽

@@ -40,7 +40,7 @@ watch([selectedUser, filters], () => fetchProfiles(1));
     <div class="container my-4">
         <h2>Профили</h2>
         <UserFilter v-model="selectedUser" />
-        <ColumnFilters :fields="filterFields" @apply="filters = $event" />
+        <ColumnFilters :fields="filterFields" :apply-filters="values => filters = values" />
         <p v-if="stats" class="text-muted">
             Всего профилей: {{ stats.total }} · Клиентов: {{ stats.clients }} · Курьеров: {{ stats.couriers }}
         </p>

@@ -2,7 +2,6 @@
 import axios from 'axios';
 import ColumnFilters from '@/components/ColumnFilters.vue';
 import Pagination from '@/components/Pagination.vue';
-import UserFilter from '@/components/UserFilter.vue';
 import { onBeforeMount, ref, watch } from 'vue';
 
 const filterFields = [
@@ -12,7 +11,6 @@ const filterFields = [
 const filters = ref({});
 const page = ref(1);
 const total = ref(0);
-const selectedUser = ref("");
 const stats = ref(null);
 
 const categories = ref([]);
@@ -47,12 +45,12 @@ async function categoryAddPictureChange() {
 async function fetchCategories(newPage = page.value) {
   page.value = newPage;
   const activeFilters = filters.value;
-  const params = { ...activeFilters, user: selectedUser.value, page: newPage };
+  const params = { ...activeFilters, page: newPage };
   const [list, summary] = await Promise.all([
     axios.get("/api/categories/", { params }),
     axios.get("/api/categories/stats/", { params }),
   ]);
-  if (params.user !== selectedUser.value || newPage !== page.value || activeFilters !== filters.value) return;
+  if (newPage !== page.value || activeFilters !== filters.value) return;
   categories.value = list.data.results;
   total.value = list.data.count;
   stats.value = summary.data;
@@ -117,13 +115,12 @@ async function onRemoveClick(category) {
 onBeforeMount(async () => {
   await fetchCategories();
 });
-watch([selectedUser, filters], () => fetchCategories(1));
+watch(filters, () => fetchCategories(1));
 </script>
 
 <template>
   <div class="container my-4">
     <h2>Управление категориями</h2>
-    <UserFilter v-model="selectedUser" />
 
     <form @submit.prevent.stop="onCategoryAdd" class="card p-3 mb-4 shadow-sm">
       <h5 class="mb-3">Добавить новую категорию</h5>
@@ -170,7 +167,7 @@ watch([selectedUser, filters], () => fetchCategories(1));
         </div>
       </form>
 
-    <ColumnFilters :fields="filterFields" @apply="filters = $event" />
+    <ColumnFilters :fields="filterFields" :apply-filters="values => filters = values" />
     <div class="card shadow-sm">
       <div v-if="stats" class="card-header">
         Всего категорий: {{ stats.total }} · С изображением: {{ stats.with_picture }}

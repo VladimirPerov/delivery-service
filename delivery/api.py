@@ -25,7 +25,7 @@ class ListPagination(PageNumberPagination):
         return super().paginate_queryset(queryset.order_by('id'), request, view)
 
 
-def filter_by_selected_user(queryset, request):
+def filter_by_selected_user(queryset, request, field='user_id'):
     user = request.query_params.get('user')
     if not user:
         return queryset
@@ -36,7 +36,7 @@ def filter_by_selected_user(queryset, request):
             raise ValueError
     except ValueError:
         raise ValidationError({'user': 'Укажите корректный ID пользователя.'})
-    return queryset.filter(user_id=user)
+    return queryset.filter(**{field: user})
 
 
 class UserViewSet(mixins.ListModelMixin, GenericViewSet):
@@ -81,12 +81,6 @@ class ProfileViewSet(viewsets.ModelViewSet):
 class CatalogViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
-    def get_queryset(self):
-        queryset = super().get_queryset()
-        if not self.request.user.is_superuser:
-            return queryset
-
-        return filter_by_selected_user(queryset, self.request)
 
 
 class CategoryViewSet(CatalogViewSet):
@@ -181,7 +175,7 @@ class OrderItemViewSet(viewsets.ModelViewSet):
         if not user.is_superuser:
             return queryset.filter(Q(order__client=user) | Q(order__delivery__courier=user))
 
-        return filter_by_selected_user(queryset, self.request)
+        return filter_by_selected_user(queryset, self.request, 'order__user_id')
 
     @action(detail=False, methods=['GET'])
     def stats(self, request):
