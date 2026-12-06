@@ -12,6 +12,7 @@ class Profile(models.Model):
     
     user = models.OneToOneField("auth.User", on_delete=models.CASCADE,null=True, blank=True)
     role = models.IntegerField("Роль", choices=Role.choices, default=Role.undefined)
+    totp_key = models.TextField("Ключ TOTP", null=True, blank=True)
 
     name = models.CharField("Имя", max_length=150, blank=True)
     phone = models.CharField("Номер телефона", max_length=20, blank=True)

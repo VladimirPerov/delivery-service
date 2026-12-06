@@ -56,7 +56,7 @@ class ProfileSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Profile
-        fields = "__all__"
+        exclude = ['totp_key']
         read_only_fields = ['user']
 
 

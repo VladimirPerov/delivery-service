@@ -1,5 +1,7 @@
 from io import BytesIO
+from time import time
 
+import pyotp
 from openpyxl import Workbook
 from rest_framework.viewsets import GenericViewSet
 from rest_framework import mixins, viewsets
@@ -18,6 +20,7 @@ from django.contrib.auth import login as django_login
 from django.contrib.auth import authenticate
 
 from delivery.models import *
+from delivery.permissions import TotpRequired
 from delivery.serializers import *
 
 class ListPagination(PageNumberPagination):
@@ -226,6 +229,11 @@ class DeliveryViewSet(viewsets.ModelViewSet):
     serializer_class = DeliverySerializer
     permission_classes = [IsAuthenticated]
 
+    def get_permissions(self):
+        if self.action in ('update', 'partial_update'):
+            return [TotpRequired()]
+        return super().get_permissions()
+
     def get_queryset(self):
         queryset = super().get_queryset()
         user = self.request.user
@@ -274,6 +282,42 @@ class PaymentViewSet(viewsets.ModelViewSet):
 
 class AuthProfileViewSet(GenericViewSet):
     queryset = User.objects.all()
+
+    @action(detail=False, url_path="refresh-totp", methods=['POST'], permission_classes=[IsAuthenticated])
+    def refresh_totp(self, request, *args, **kwargs):
+        profile = request.user.profile
+        if profile.totp_key and not TotpRequired().has_permission(request, self):
+            return Response({'detail': TotpRequired.message}, status=403)
+
+        random_str = pyotp.random_base32()
+        profile.totp_key = random_str
+        profile.save(update_fields=['totp_key'])
+        request.session['totp_activated'] = False
+
+        k = pyotp.TOTP(profile.totp_key)
+        url = k.provisioning_uri(name=request.user.username, issuer_name="Служба доставки")
+        return Response({
+            "url": url
+        })
+
+    @action(detail=False, url_path="validate-totp", methods=['POST'], permission_classes=[IsAuthenticated])
+    def validate_totp(self, request, *args, **kwargs):
+        class InnerSerializer(serializers.Serializer):
+            key = serializers.CharField()
+
+        serializer = InnerSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        key = request.user.profile.totp_key
+        k = pyotp.TOTP(key) if key else None
+
+        if k and k.verify(serializer.validated_data['key']):
+            request.session['totp_activated'] = True
+            request.session['totp_timeout'] = time() + 30
+            return Response({'status': 'ok'})
+
+        request.session['totp_activated'] = False
+        return Response({'status': 'restricted'})
 
     @action(detail=False, url_path="me", methods=['GET'])
     def get_me(self, request, *args, **kwargs):

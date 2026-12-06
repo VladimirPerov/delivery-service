@@ -1,3 +1,6 @@
+from unittest.mock import patch
+
+import pyotp
 from django.test import TestCase
 from rest_framework import status
 from rest_framework.test import APIClient
@@ -11,6 +14,11 @@ User = get_user_model()
 
 
 class UserDataAccessTestCase(TestCase):
+    def confirm_totp(self):
+        response = self.client.post('/api/profile/refresh-totp/')
+        totp = pyotp.parse_uri(response.json()['url'])
+        assert self.client.post('/api/profile/validate-totp/', {'key': totp.now()}).json()['status'] == 'ok'
+
     def setUp(self):
         self.user = baker.make(User)
         self.other = baker.make(User)
@@ -61,6 +69,7 @@ class UserDataAccessTestCase(TestCase):
                         assert ids == {own.id}
 
     def test_foreign_detail_update_and_delete_are_denied(self):
+        self.confirm_totp()
         for endpoint, model, own, other in self.records:
             if model in (Category, Product, ProductPicture):
                 continue
@@ -82,6 +91,7 @@ class UserDataAccessTestCase(TestCase):
         assert 'user' not in response.json()
 
     def test_owner_cannot_be_changed(self):
+        self.confirm_totp()
         for endpoint, model, own, other in self.records:
             if model in (Category, Product, ProductPicture, OrderItem):
                 continue
@@ -170,6 +180,7 @@ class UserDataAccessTestCase(TestCase):
         assert response.status_code == 200
         delivery_data = response.json()
         delivery_data['delivery_status'] = Delivery.DeliveryStatus.in_transit
+        self.confirm_totp()
         assert self.client.put(delivery_url, delivery_data, format='json').status_code == 200
         assert self.client.patch(order_url, {'client': courier.id}, format='json').status_code == 400
         assert self.client.get(payment_url).status_code == 404
@@ -534,7 +545,17 @@ class DeliveryViewSetTestCase(TestCase):
             "courier": delivery.courier.id if delivery.courier else None,
             "delivery_status": Delivery.DeliveryStatus.in_transit,
         }
-        r = self.client.put(f"/api/deliveries/{delivery.id}/", request_data, format="json")
+        url = f"/api/deliveries/{delivery.id}/"
+        assert self.client.put(url, request_data, format="json").status_code == 403
+        response = self.client.post('/api/profile/refresh-totp/')
+        totp = pyotp.parse_uri(response.json()['url'])
+        assert self.client.post('/api/profile/refresh-totp/').status_code == 403
+        assert self.client.post('/api/profile/validate-totp/', {'key': 'wrong'}).json()['status'] == 'restricted'
+        with patch('delivery.api.time', return_value=100), patch('delivery.permissions.time', return_value=101):
+            assert self.client.post('/api/profile/validate-totp/', {'key': totp.now()}).json()['status'] == 'ok'
+            r = self.client.put(url, request_data, format="json")
+        with patch('delivery.permissions.time', return_value=130):
+            assert self.client.patch(url, request_data, format="json").status_code == 403
         assert r.status_code == status.HTTP_200_OK
         delivery.refresh_from_db()
         assert delivery.delivery_status == Delivery.DeliveryStatus.in_transit

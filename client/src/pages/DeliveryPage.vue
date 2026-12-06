@@ -100,7 +100,13 @@ async function onUpdateDelivery() {
     assigned_at: deliveryToEdit.value.assigned_at ? new Date(deliveryToEdit.value.assigned_at).toISOString() : null,
     arrival_time: deliveryToEdit.value.arrival_time ? new Date(deliveryToEdit.value.arrival_time).toISOString() : null
   };
-  await axios.put(`/api/deliveries/${deliveryToEdit.value.id}/`, payload);
+  try {
+    await axios.put(`/api/deliveries/${deliveryToEdit.value.id}/`, payload);
+  } catch (error) {
+    if (error.response?.status !== 403) throw error;
+    window.alert(error.response.data.detail);
+    return;
+  }
   await fetchDeliveries(Object.keys(filters.value).length ? 1 : page.value);
 }
 

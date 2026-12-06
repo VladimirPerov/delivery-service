@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
 import LoginPage from '@/pages/LoginPage.vue'
+import TOTPPage from '@/pages/TOTPPage.vue'
 import MainPage from '@/pages/MainPage.vue'
 
 import CategoryPage from '@/pages/CategoryPage.vue'
@@ -23,6 +24,10 @@ const router = createRouter({
     {
       path: "/login",
       component: LoginPage
+    },
+    {
+      path: "/totp",
+      component: TOTPPage
     },
     { 
       path: '/categories', 

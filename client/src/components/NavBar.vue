@@ -50,6 +50,9 @@ async function onLogoutButtonClick() {
                         <router-link class="nav-link" to="/payments">Платежи</router-link>
                     </li>
                     <li class="nav-item">
+                        <router-link class="nav-link" to="/totp">TOTP</router-link>
+                    </li>
+                    <li class="nav-item">
                         <a class="nav-link text-muted" href="/admin" target="_blank">Админка</a>
                     </li>
                 </ul>
