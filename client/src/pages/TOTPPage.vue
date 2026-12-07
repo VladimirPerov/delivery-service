@@ -9,14 +9,9 @@ const key = ref('');
 const status = ref('');
 
 async function onGenerateClick() {
-    try {
-        const r = await axios.post('/api/profile/refresh-totp/');
-        totp_url.value = r.data.url;
-        status.value = '';
-    } catch (error) {
-        if (error.response?.status !== 403) throw error;
-        status.value = 'Сначала подтвердите код из приложения.';
-    }
+    const r = await axios.post('/api/profile/refresh-totp/');
+    totp_url.value = r.data.url;
+    status.value = '';
 }
 
 async function checkKey() {
@@ -28,14 +23,35 @@ async function checkKey() {
 </script>
 
 <template>
-    <div style="display: grid; gap: 8px;">
-        <button @click="onGenerateClick" class="btn btn-primary">Сгенерировать код</button>
-        <QrcodeVue v-if="totp_url" :size="300" :value="totp_url" />
+    <div class="container py-4">
+        <section class="card mx-auto align-items-center gap-3 p-3 p-sm-4 totp-card">
+            <h1 class="h4 mb-0 text-center">Двухфакторное подтверждение</h1>
+            <button type="button" class="btn btn-primary" @click="onGenerateClick">Сгенерировать код</button>
+            <QrcodeVue v-if="totp_url" :size="240" :value="totp_url" class="totp-qr" />
 
-        <form class="row" style="gap: 4px;" @submit.prevent="checkKey">
-            <input class="form-control col" type="text" aria-label="Одноразовый код" v-model="key" required>
-            <button class="btn btn-success col-auto">Проверить</button>
-        </form>
-        {{ status }}
+            <form class="text-center" @submit.prevent="checkKey">
+                <label for="totp-code" class="form-label">Код из приложения</label>
+                <div class="d-flex flex-wrap justify-content-center gap-2">
+                    <input id="totp-code" class="form-control totp-input" type="text" v-model="key" required>
+                    <button class="btn btn-success">Проверить</button>
+                </div>
+            </form>
+            <p v-if="status" class="mb-0 text-center" role="status">{{ status }}</p>
+        </section>
     </div>
 </template>
+
+<style scoped>
+.totp-card {
+    max-width: 28rem;
+}
+
+.totp-input {
+    max-width: 9rem;
+}
+
+.totp-qr {
+    max-width: 100%;
+    height: auto;
+}
+</style>

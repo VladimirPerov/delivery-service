@@ -547,9 +547,12 @@ class DeliveryViewSetTestCase(TestCase):
         }
         url = f"/api/deliveries/{delivery.id}/"
         assert self.client.put(url, request_data, format="json").status_code == 403
+        first_url = self.client.post('/api/profile/refresh-totp/').json()['url']
         response = self.client.post('/api/profile/refresh-totp/')
+        assert response.status_code == 200
+        assert response.json()['url'] != first_url
         totp = pyotp.parse_uri(response.json()['url'])
-        assert self.client.post('/api/profile/refresh-totp/').status_code == 403
+        assert Profile.objects.get(user__is_superuser=True).totp_key == totp.secret
         assert self.client.post('/api/profile/validate-totp/', {'key': 'wrong'}).json()['status'] == 'restricted'
         with patch('delivery.api.time', return_value=100), patch('delivery.permissions.time', return_value=101):
             assert self.client.post('/api/profile/validate-totp/', {'key': totp.now()}).json()['status'] == 'ok'

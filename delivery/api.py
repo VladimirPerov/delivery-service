@@ -286,9 +286,6 @@ class AuthProfileViewSet(GenericViewSet):
     @action(detail=False, url_path="refresh-totp", methods=['POST'], permission_classes=[IsAuthenticated])
     def refresh_totp(self, request, *args, **kwargs):
         profile = request.user.profile
-        if profile.totp_key and not TotpRequired().has_permission(request, self):
-            return Response({'detail': TotpRequired.message}, status=403)
-
         random_str = pyotp.random_base32()
         profile.totp_key = random_str
         profile.save(update_fields=['totp_key'])
