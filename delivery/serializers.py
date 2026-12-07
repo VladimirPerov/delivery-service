@@ -3,6 +3,7 @@ from django.contrib.auth.models import User
 from django.db.models import Q
 
 from delivery.models import Category, Delivery, Order, OrderItem, Payment, Product, ProductPicture, Profile
+from delivery.permissions import is_courier
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -46,6 +47,9 @@ def restrict_related_fields(serializer, fields):
 
 
 class ProfileSerializer(serializers.ModelSerializer):
+    email = serializers.EmailField(source='user.email', read_only=True, default=None)
+    date_joined = serializers.DateTimeField(source='user.date_joined', read_only=True, default=None)
+
     def create(self, validated_data):
         return super().create(with_request_author(validated_data, self.context))
 
@@ -80,10 +84,31 @@ class ProductSerializer(serializers.ModelSerializer):
         fields = "__all__"
 
 
+class CheckoutItemSerializer(serializers.Serializer):
+    product = serializers.IntegerField(min_value=1)
+    quantity = serializers.IntegerField(min_value=1)
+
+
+class CheckoutSerializer(serializers.Serializer):
+    delivery_adress = serializers.CharField()
+    comment = serializers.CharField(required=False, allow_blank=True, default='')
+    items = CheckoutItemSerializer(many=True, allow_empty=False)
+
+
+class OrderLineSerializer(serializers.ModelSerializer):
+    name = serializers.CharField(source='product.name', default='Товар удалён')
+
+    class Meta:
+        model = OrderItem
+        fields = ['id', 'name', 'quantity', 'price_at_time']
+
+
 class OrderSerializer(serializers.ModelSerializer):
 
     items = serializers.PrimaryKeyRelatedField(many=True, read_only=True)
     delivery = serializers.PrimaryKeyRelatedField(read_only=True)
+    delivery_status = serializers.CharField(source='delivery.delivery_status', read_only=True, default=None)
+    order_lines = OrderLineSerializer(source='items', many=True, read_only=True)
     client_phone = serializers.CharField(source='client.profile.phone', read_only=True, default='')
 
     def get_fields(self):
@@ -117,6 +142,19 @@ class OrderItemSerializer(serializers.ModelSerializer):
 
 
 class DeliverySerializer(serializers.ModelSerializer):
+    delivery_adress = serializers.CharField(source='order.delivery_adress', read_only=True, default=None)
+    client_phone = serializers.CharField(source='order.client.profile.phone', read_only=True, default=None)
+    order_lines = OrderLineSerializer(source='order.items', many=True, read_only=True, default=[])
+
+    def validate(self, attrs):
+        user = self.context['request'].user
+        if not user.is_superuser and set(self.initial_data) - {'delivery_status'}:
+            raise serializers.ValidationError('Курьер может изменить только статус доставки.')
+        courier = attrs.get('courier')
+        if courier and (not self.instance or courier.id != self.instance.courier_id) and not is_courier(courier):
+            raise serializers.ValidationError({'courier': 'Выберите пользователя с ролью курьера.'})
+        return attrs
+
     def get_fields(self):
         return restrict_related_fields(self, super().get_fields())
 

@@ -9,9 +9,10 @@ from rest_framework.decorators import action
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 
-from django.db.models import Avg, Count, Q, Sum
+from django.db import transaction
+from django.db.models import Avg, Count, Sum
 from django.http import FileResponse
 
 from django.contrib.auth.models import User
@@ -20,7 +21,7 @@ from django.contrib.auth import login as django_login
 from django.contrib.auth import authenticate
 
 from delivery.models import *
-from delivery.permissions import TotpRequired
+from delivery.permissions import AdminWrites, DeliveryEditor, TotpRequired, is_courier
 from delivery.serializers import *
 
 class ListPagination(PageNumberPagination):
@@ -29,7 +30,9 @@ class ListPagination(PageNumberPagination):
     def paginate_queryset(self, queryset, request, view=None):
         if 'page' not in request.query_params:
             return None
-        return super().paginate_queryset(queryset.order_by('id'), request, view)
+        if not queryset.ordered:
+            queryset = queryset.order_by('id')
+        return super().paginate_queryset(queryset, request, view)
 
 
 def filter_by_selected_user(queryset, request, field='user_id'):
@@ -50,6 +53,7 @@ class UserViewSet(mixins.ListModelMixin, GenericViewSet):
     queryset = User.objects.all()
     serializer_class = UserSerializer
     permission_classes = [IsAuthenticated]
+    filterset_fields = {'profile__role': ['exact']}
 
     def get_queryset(self):
         if self.request.user.is_superuser:
@@ -62,9 +66,9 @@ class ProfileViewSet(viewsets.ModelViewSet):
         'user__id': ['exact'], 'name': ['icontains'], 'phone': ['icontains'], 'bonus_points': ['exact'],
     }
     pagination_class = ListPagination
-    queryset = Profile.objects.all()
+    queryset = Profile.objects.select_related('user')
     serializer_class = ProfileSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AdminWrites]
 
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -86,7 +90,7 @@ class ProfileViewSet(viewsets.ModelViewSet):
 
 
 class CatalogViewSet(viewsets.ModelViewSet):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AdminWrites]
 
 
 
@@ -108,7 +112,7 @@ class CategoryViewSet(CatalogViewSet):
 
 
 class ProductViewSet(CatalogViewSet):
-    filterset_fields = {'name': ['icontains'], 'price': ['exact'], 'stock_quantity': ['exact']}
+    filterset_fields = {'name': ['icontains'], 'price': ['exact'], 'stock_quantity': ['exact'], 'category': ['exact']}
     pagination_class = ListPagination
     queryset = Product.objects.prefetch_related('pictures')
     serializer_class = ProductSerializer
@@ -147,17 +151,53 @@ class OrderViewSet(viewsets.ModelViewSet):
         'delivery_adress': ['icontains'], 'comment': ['icontains'],
     }
     pagination_class = ListPagination
-    queryset = Order.objects.select_related('client__profile', 'delivery').prefetch_related('items')
+    queryset = Order.objects.select_related('client__profile', 'delivery').prefetch_related('items__product')
     serializer_class = OrderSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AdminWrites]
 
     def get_queryset(self):
         queryset = super().get_queryset()
         user = self.request.user
-        if not user.is_superuser:
-            return queryset.filter(Q(client=user) | Q(delivery__courier=user))
+        if user.is_superuser:
+            return filter_by_selected_user(queryset, self.request)
+        if is_courier(user):
+            return queryset.filter(delivery__courier=user)
+        return queryset.filter(client=user).order_by('-id')
 
-        return filter_by_selected_user(queryset, self.request)
+    @action(detail=False, methods=['POST'], permission_classes=[IsAuthenticated])
+    def checkout(self, request):
+        user = request.user
+        if user.is_superuser or is_courier(user):
+            raise PermissionDenied('Оформить заказ может только клиент.')
+
+        serializer = CheckoutSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data.copy()
+        quantities = {}
+        for item in data.pop('items'):
+            product_id = item['product']
+            quantities[product_id] = quantities.get(product_id, 0) + item['quantity']
+
+        with transaction.atomic():
+            order = Order.objects.create(user=user, client=user, **data)
+            total = 0
+            for product_id, quantity in sorted(quantities.items()):
+                product = Product.objects.select_for_update().filter(pk=product_id).first()
+                if product is None:
+                    raise ValidationError({'items': 'Один из товаров больше недоступен.'})
+                if product.stock_quantity < quantity:
+                    raise ValidationError({'items': f'Недостаточно товара: {product.name}.'})
+
+                product.stock_quantity -= quantity
+                product.save(update_fields=['stock_quantity'])
+                OrderItem.objects.create(order=order, product=product, quantity=quantity, price_at_time=product.price)
+                total += product.price * quantity
+
+            order.total_price = OrderSerializer().fields['total_price'].run_validation(total)
+            order.save(update_fields=['total_price'])
+            Payment.objects.create(user=user, order=order, amount=order.total_price, payment_method=Payment.PaymentMethod.cash)
+
+        return Response({'id': order.id}, status=201)
 
     @action(detail=False, methods=['GET'])
     def stats(self, request):
@@ -168,6 +208,8 @@ class OrderViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['GET'])
     def export(self, request):
+        if not request.user.is_superuser:
+            raise PermissionDenied()
         orders = self.filter_queryset(self.get_queryset()).order_by('id')
         workbook = Workbook()
         sheet = workbook.active
@@ -203,15 +245,16 @@ class OrderItemViewSet(viewsets.ModelViewSet):
     pagination_class = ListPagination
     queryset = OrderItem.objects.all()
     serializer_class = OrderItemSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AdminWrites]
 
     def get_queryset(self):
         queryset = super().get_queryset()
         user = self.request.user
-        if not user.is_superuser:
-            return queryset.filter(Q(order__client=user) | Q(order__delivery__courier=user))
-
-        return filter_by_selected_user(queryset, self.request, 'order__user_id')
+        if user.is_superuser:
+            return filter_by_selected_user(queryset, self.request, 'order__user_id')
+        if is_courier(user):
+            return queryset.filter(order__delivery__courier=user)
+        return queryset.filter(order__client=user)
 
     @action(detail=False, methods=['GET'])
     def stats(self, request):
@@ -225,22 +268,23 @@ class DeliveryViewSet(viewsets.ModelViewSet):
         'id': ['exact'], 'order__id': ['exact'], 'delivery_status': ['exact'], 'courier__username': ['icontains'],
     }
     pagination_class = ListPagination
-    queryset = Delivery.objects.all()
+    queryset = Delivery.objects.select_related('order__client__profile').prefetch_related('order__items__product')
     serializer_class = DeliverySerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AdminWrites]
 
     def get_permissions(self):
         if self.action in ('update', 'partial_update'):
-            return [TotpRequired()]
+            return [DeliveryEditor(), TotpRequired()]
         return super().get_permissions()
 
     def get_queryset(self):
         queryset = super().get_queryset()
         user = self.request.user
-        if not user.is_superuser:
-            return queryset.filter(Q(order__client=user) | Q(courier=user))
-
-        return filter_by_selected_user(queryset, self.request)
+        if user.is_superuser:
+            return filter_by_selected_user(queryset, self.request)
+        if is_courier(user):
+            return queryset.filter(courier=user)
+        return queryset.filter(order__client=user)
 
     @action(detail=False, methods=['GET'])
     def stats(self, request):
@@ -261,12 +305,14 @@ class PaymentViewSet(viewsets.ModelViewSet):
     pagination_class = ListPagination
     queryset = Payment.objects.all()
     serializer_class = PaymentSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AdminWrites]
 
     def get_queryset(self):
         queryset = super().get_queryset()
         user = self.request.user
         if not user.is_superuser:
+            if is_courier(user):
+                return queryset.none()
             return queryset.filter(order__client=user)
 
         return filter_by_selected_user(queryset, self.request)
@@ -322,10 +368,11 @@ class AuthProfileViewSet(GenericViewSet):
         data = {'is_authenticated': user.is_authenticated}
 
         if user.is_authenticated:
+            profile = getattr(user, 'profile', None)
             data.update({
                 "username": user.username,
                 "id": user.id,
-                "role": user.profile.role,
+                "role": profile.role if profile else Profile.Role.undefined,
                 "is_superuser": user.is_superuser,
             })
 

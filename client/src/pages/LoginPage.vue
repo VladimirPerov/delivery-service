@@ -1,21 +1,24 @@
 <script setup>
 import useProfileStore from '@/stores/profileStore';
 
-import {ref} from 'vue';
-import { storeToRefs } from 'pinia';
+import { ref } from 'vue';
+import { useRouter } from 'vue-router';
 
 const profileStore = useProfileStore();
-const {
-    isAuthenticated,
-    userName
-} = storeToRefs(profileStore)
-
+const router = useRouter();
 
 const username = ref("")
 const password = ref("")
+const error = ref('');
 
 async function onLoginClick() {
-    profileStore.login(username.value, password.value)
+    error.value = '';
+    try {
+        await profileStore.login(username.value, password.value);
+        await router.replace(profileStore.homePage);
+    } catch {
+        error.value = 'Не удалось войти. Проверьте логин и пароль.';
+    }
 }
 
 </script>
@@ -33,6 +36,7 @@ async function onLoginClick() {
                 <input v-model="password" required type="password" class="form-control">
             </div>
             <button class="btn btn-primary">Войти</button>
+            <p v-if="error" class="text-danger mt-2" role="alert">{{ error }}</p>
         </form>
     </div>
 </template>

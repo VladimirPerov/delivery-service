@@ -4,6 +4,10 @@ import ColumnFilters from '@/components/ColumnFilters.vue';
 import Pagination from '@/components/Pagination.vue';
 import UserFilter from '@/components/UserFilter.vue';
 import { onBeforeMount, ref, watch } from 'vue';
+import { storeToRefs } from 'pinia';
+import useProfileStore from '@/stores/profileStore';
+
+const { isSuperuser } = storeToRefs(useProfileStore());
 
 const statuses = {
   assigned: "Назначена",
@@ -51,12 +55,12 @@ async function fetchDeliveries(newPage = page.value) {
   const params = { ...activeFilters, user: selectedUser.value, page: newPage };
   const [list, summary] = await Promise.all([
     axios.get("/api/deliveries/", { params }),
-    axios.get("/api/deliveries/stats/", { params }),
+    isSuperuser.value ? axios.get("/api/deliveries/stats/", { params }) : null,
   ]);
   if (params.user !== selectedUser.value || newPage !== page.value || activeFilters !== filters.value) return;
   deliveries.value = list.data.results;
   total.value = list.data.count;
-  stats.value = summary.data;
+  stats.value = summary?.data;
 }
 
 async function fetchOrders() {
@@ -65,7 +69,7 @@ async function fetchOrders() {
 }
 
 async function fetchCouriers() {
-  const r = await axios.get("/api/users/");
+  const r = await axios.get("/api/users/", { params: { profile__role: 2 } });
   couriers.value = r.data;
 }
 
@@ -95,13 +99,13 @@ function onDeliveryEditClick(delivery) {
 }
 
 async function onUpdateDelivery() {
-  const payload = {
+  const payload = isSuperuser.value ? {
     ...deliveryToEdit.value,
     assigned_at: deliveryToEdit.value.assigned_at ? new Date(deliveryToEdit.value.assigned_at).toISOString() : null,
     arrival_time: deliveryToEdit.value.arrival_time ? new Date(deliveryToEdit.value.arrival_time).toISOString() : null
-  };
+  } : { delivery_status: deliveryToEdit.value.delivery_status };
   try {
-    await axios.put(`/api/deliveries/${deliveryToEdit.value.id}/`, payload);
+    await axios.patch(`/api/deliveries/${deliveryToEdit.value.id}/`, payload);
   } catch (error) {
     if (error.response?.status !== 403) throw error;
     window.alert(error.response.data.detail);
@@ -118,15 +122,15 @@ async function onRemoveClick(delivery) {
 
 function getCourierName(courierId) {
   const courier = couriers.value.find(c => c.id === courierId);
-  if (!courier) return "Не назначен";
+  if (!courier) return courierId ? `Пользователь #${courierId}` : "Не назначен";
   return courier.username || courier.first_name || `Курьер #${courier.id}`;
 }
 
 onBeforeMount(async () => {
   await Promise.all([
     fetchDeliveries(),
-    fetchOrders(),
-    fetchCouriers()
+    isSuperuser.value ? fetchOrders() : null,
+    isSuperuser.value ? fetchCouriers() : null
   ]);
 });
 watch([selectedUser, filters], () => fetchDeliveries(1));
@@ -134,10 +138,11 @@ watch([selectedUser, filters], () => fetchDeliveries(1));
 
 <template>
   <div class="container my-4">
-    <h2>Управление доставками</h2>
-    <UserFilter v-model="selectedUser" />
+    <h2>{{ isSuperuser ? 'Управление доставками' : 'Мои доставки' }}</h2>
+    <UserFilter v-if="isSuperuser" v-model="selectedUser" />
+    <router-link v-else class="btn btn-outline-secondary mb-3" to="/totp">Подтвердить код TOTP</router-link>
 
-    <form @submit.prevent.stop="onDeliveryAdd" class="card p-3 mb-4 shadow-sm">
+    <form v-if="isSuperuser" @submit.prevent.stop="onDeliveryAdd" class="card p-3 mb-4 shadow-sm">
       <h5 class="mb-3">Добавить новую доставку</h5>
       <div class="row g-3">
         <div class="col-md-6">
@@ -206,7 +211,7 @@ watch([selectedUser, filters], () => fetchDeliveries(1));
       </div>
     </form>
 
-    <ColumnFilters :fields="filterFields" :apply-filters="values => filters = values" />
+    <ColumnFilters v-if="isSuperuser" :fields="filterFields" :apply-filters="values => filters = values" />
     <div class="card shadow-sm">
       <div v-if="stats" class="card-header">
         Всего доставок: {{ stats.total }} · В пути: {{ stats.in_transit }} · Доставлено: {{ stats.delivered }}
@@ -218,15 +223,28 @@ watch([selectedUser, filters], () => fetchDeliveries(1));
         <div 
           v-for="item in deliveries" 
           :key="item.id" 
-          class="d-flex justify-content-between align-items-center border-bottom py-2"
+          class="d-flex flex-wrap gap-2 justify-content-between align-items-start border-bottom py-2"
         >
           <div>
             <strong>Доставка #{{ item.id }}</strong> 
             <span v-if="item.order"> (Заказ #{{ item.order }})</span> — 
             <span class="badge bg-info text-dark">{{ statuses[item.delivery_status] || item.delivery_status }}</span>
-            <div class="text-muted small">
+            <div v-if="isSuperuser" class="text-muted small">
               Курьер: {{ getCourierName(item.courier) }}
             </div>
+            <template v-else>
+              <div v-if="item.delivery_adress" class="text-muted small">Адрес: {{ item.delivery_adress }}</div>
+              <div v-if="item.client_phone" class="text-muted small">Телефон: {{ item.client_phone }}</div>
+              <details v-if="item.order" class="mt-2">
+                <summary>Состав заказа</summary>
+                <p v-if="!item.order_lines.length" class="text-muted mb-0">В заказе пока нет товаров.</p>
+                <ul v-else class="mb-0">
+                  <li v-for="line in item.order_lines" :key="line.id">
+                    {{ line.name }} × {{ line.quantity }} <span class="text-muted">({{ line.price_at_time }} ₽ за ед.)</span>
+                  </li>
+                </ul>
+              </details>
+            </template>
           </div>
           <div class="btn-group">
             <button
@@ -234,9 +252,9 @@ watch([selectedUser, filters], () => fetchDeliveries(1));
               @click="onDeliveryEditClick(item)"
               data-bs-toggle="modal"
               data-bs-target="#editDeliveryModal">
-              Изменить
+              {{ isSuperuser ? 'Изменить' : 'Изменить статус' }}
             </button>
-            <button class="btn btn-outline-danger btn-sm" @click="onRemoveClick(item)">
+            <button v-if="isSuperuser" class="btn btn-outline-danger btn-sm" @click="onRemoveClick(item)">
               Удалить
             </button>
           </div>
@@ -250,11 +268,11 @@ watch([selectedUser, filters], () => fetchDeliveries(1));
       <div class="modal-dialog">
         <div class="modal-content">
           <div class="modal-header">
-            <h1 class="modal-title fs-5">Редактировать доставку</h1>
+            <h1 class="modal-title fs-5">{{ isSuperuser ? 'Редактировать доставку' : 'Изменить статус доставки' }}</h1>
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
           </div>
           <div class="modal-body">
-            <div class="mb-3">
+            <div v-if="isSuperuser" class="mb-3">
               <div class="form-floating">
                 <select class="form-select" v-model="deliveryToEdit.order" id="editOrder">
                   <option :value="null">Без заказа</option>
@@ -266,7 +284,7 @@ watch([selectedUser, filters], () => fetchDeliveries(1));
               </div>
             </div>
 
-            <div class="mb-3">
+            <div v-if="isSuperuser" class="mb-3">
               <div class="form-floating">
                 <select class="form-select" v-model="deliveryToEdit.courier" id="editCourier">
                   <option :value="null">Не назначен</option>
@@ -290,7 +308,7 @@ watch([selectedUser, filters], () => fetchDeliveries(1));
               </div>
             </div>
 
-            <div class="mb-3">
+            <div v-if="isSuperuser" class="mb-3">
               <div class="form-floating">
                 <input 
                   type="datetime-local" 
@@ -302,7 +320,7 @@ watch([selectedUser, filters], () => fetchDeliveries(1));
               </div>
             </div>
 
-            <div class="mb-3">
+            <div v-if="isSuperuser" class="mb-3">
               <div class="form-floating">
                 <input 
                   type="datetime-local" 

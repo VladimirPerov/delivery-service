@@ -2,7 +2,13 @@
 import axios from 'axios';
 import ColumnFilters from '@/components/ColumnFilters.vue';
 import Pagination from '@/components/Pagination.vue';
-import { nextTick, onBeforeMount, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeMount, onBeforeUnmount, ref, watch } from 'vue';
+import { storeToRefs } from 'pinia';
+import useProfileStore from '@/stores/profileStore';
+import useCartStore from '@/stores/cartStore';
+
+const { isSuperuser } = storeToRefs(useProfileStore());
+const cart = useCartStore();
 
 const filterFields = [
   { name: 'name__icontains', label: 'Название' },
@@ -16,6 +22,10 @@ const stats = ref(null);
 
 const products = ref([]);
 const categories = ref([]);
+const catalogFields = computed(() => {
+  const options = Object.fromEntries(categories.value.map(category => [category.id, category.name]));
+  return [filterFields[0], { name: 'category', label: 'Категория', options }];
+});
 
 const productToAdd = ref({
   product_type: 'unit',
@@ -95,12 +105,12 @@ async function fetchProducts(newPage = page.value) {
   const params = { ...activeFilters, page: newPage };
   const [list, summary] = await Promise.all([
     axios.get("/api/products/", { params }),
-    axios.get("/api/products/stats/", { params }),
+    isSuperuser.value ? axios.get("/api/products/stats/", { params }) : null,
   ]);
   if (newPage !== page.value || activeFilters !== filters.value) return;
   products.value = list.data.results;
   total.value = list.data.count;
-  stats.value = summary.data;
+  stats.value = summary?.data;
 }
 
 async function fetchCategories() {
@@ -192,9 +202,9 @@ watch(filters, () => fetchProducts(1));
 
 <template>
   <div class="container my-4">
-    <h2>Управление продуктами</h2>
+    <h2>{{ isSuperuser ? 'Управление товарами' : 'Каталог' }}</h2>
 
-    <form @submit.prevent.stop="onProductAdd" class="card p-3 mb-4 shadow-sm">
+    <form v-if="isSuperuser" @submit.prevent.stop="onProductAdd" class="card p-3 mb-4 shadow-sm">
       <h5 class="mb-3">Добавить новый продукт</h5>
       <div class="row g-3">
         <div class="col-md-6">
@@ -268,8 +278,8 @@ watch(filters, () => fetchProducts(1));
       </div>
     </form>
 
-    <ColumnFilters :fields="filterFields" :apply-filters="values => filters = values" />
-    <div class="card shadow-sm">
+    <ColumnFilters :fields="isSuperuser ? filterFields : catalogFields" :apply-filters="values => filters = values" />
+    <div v-if="isSuperuser" class="card shadow-sm">
       <div v-if="stats" class="card-header">
         <div>
           Всего товаров: {{ stats.total }} · Нет в наличии: {{ stats.out_of_stock }} ·
@@ -308,9 +318,34 @@ watch(filters, () => fetchProducts(1));
       </div>
     </div>
 
+    <template v-else>
+      <p v-if="!products.length" class="text-muted">Товары не найдены.</p>
+      <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-4 g-3">
+        <div v-for="item in products" :key="item.id" class="col">
+          <div class="card h-100 overflow-hidden">
+            <button v-if="getProductPictures(item).length" class="ratio ratio-4x3 border-0 p-0" type="button"
+                    @click="openImageModal(getProductPictures(item))">
+              <img :src="getProductPictures(item)[0]" :alt="item.name" class="object-fit-cover">
+            </button>
+            <div v-else class="ratio ratio-4x3 bg-body-secondary">
+              <span class="d-flex align-items-center justify-content-center text-muted">Нет фото</span>
+            </div>
+            <div class="card-body d-flex flex-column align-items-start">
+              <h3 class="h6">{{ item.name }}</h3>
+              <p class="fw-semibold mt-auto mb-2">{{ item.price }} ₽</p>
+              <button class="btn btn-primary" type="button" :disabled="Number(item.stock_quantity) < 1"
+                      @click="cart.add(item)">
+                {{ Number(item.stock_quantity) < 1 ? 'Нет в наличии' : 'В корзину' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </template>
+
     <Pagination :page="page" :total="total" @change="fetchProducts" />
 
-    <div class="modal fade" id="editProductModal" tabindex="-1">
+    <div v-if="isSuperuser" class="modal fade" id="editProductModal" tabindex="-1">
       <div class="modal-dialog">
         <div class="modal-content">
           <div class="modal-header">

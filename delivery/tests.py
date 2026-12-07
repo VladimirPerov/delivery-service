@@ -69,20 +69,22 @@ class UserDataAccessTestCase(TestCase):
                         assert ids == {own.id}
 
     def test_foreign_detail_update_and_delete_are_denied(self):
-        self.confirm_totp()
         for endpoint, model, own, other in self.records:
             if model in (Category, Product, ProductPicture):
                 continue
             with self.subTest(endpoint=endpoint):
                 url = f'/api/{endpoint}/{other.id}/'
                 assert self.client.get(url).status_code == 404
-                assert self.client.patch(url, {}, format='json').status_code == 404
-                assert self.client.delete(url).status_code == 404
+                assert self.client.patch(url, {}, format='json').status_code == 403
+                assert self.client.delete(url).status_code == 403
                 assert model.objects.filter(id=other.id).exists()
 
-    def test_shared_catalog_uses_the_same_access_for_editing(self):
+    def test_only_admin_can_edit_shared_catalog(self):
         product = baker.make(Product, category=baker.make(Category))
-        response = self.client.patch(f'/api/products/{product.id}/', {
+        url = f'/api/products/{product.id}/'
+        assert self.client.patch(url, {'name': 'Client change'}, format='json').status_code == 403
+        self.client.force_authenticate(self.admin)
+        response = self.client.patch(url, {
             'name': 'Updated product', 'category': product.category_id,
         }, format='json')
         assert response.status_code == 200
@@ -91,7 +93,6 @@ class UserDataAccessTestCase(TestCase):
         assert 'user' not in response.json()
 
     def test_owner_cannot_be_changed(self):
-        self.confirm_totp()
         for endpoint, model, own, other in self.records:
             if model in (Category, Product, ProductPicture, OrderItem):
                 continue
@@ -99,7 +100,7 @@ class UserDataAccessTestCase(TestCase):
                 response = self.client.patch(f'/api/{endpoint}/{own.id}/', {
                     'user': self.other.id,
                 }, format='json')
-                assert response.status_code == 200
+                assert response.status_code == 403
                 own.refresh_from_db()
                 assert own.user_id == self.user.id
 
@@ -120,26 +121,28 @@ class UserDataAccessTestCase(TestCase):
                 assert response.status_code == 400
 
     def test_creator_is_assigned_automatically(self):
-        response = self.client.post('/api/orders/', {
-            'delivery_adress': 'Address', 'comment': 'Test', 'user': self.other.id,
+        product = baker.make(Product, price=100, stock_quantity=5)
+        response = self.client.post('/api/orders/checkout/', {
+            'delivery_adress': 'Address', 'user': self.other.id, 'client': self.other.id,
+            'items': [{'product': product.id, 'quantity': 1}],
         }, format='json')
         assert response.status_code == 201
-        assert Order.objects.get(id=response.json()['id']).user_id == self.user.id
+        order = Order.objects.get(id=response.json()['id'])
+        assert order.user_id == order.client_id == self.user.id
 
-    def test_foreign_related_records_cannot_be_used(self):
+    def test_client_cannot_use_admin_create_endpoints(self):
         product = baker.make(Product)
         order = baker.make(Order, user=self.other, client=self.other)
         requests = [
-            ('order-items', {'order': order.id, 'product': product.id, 'quantity': 1}, 'order'),
-            ('payments', {'order': order.id, 'amount': '10.00'}, 'order'),
-            ('deliveries', {'order': order.id, 'courier': self.other.id}, 'order'),
-            ('orders', {'client': self.other.id, 'delivery_adress': 'Test', 'comment': 'Test'}, 'client'),
+            ('order-items', {'order': order.id, 'product': product.id, 'quantity': 1}),
+            ('payments', {'order': order.id, 'amount': '10.00'}),
+            ('deliveries', {'order': order.id, 'courier': self.other.id}),
+            ('orders', {'client': self.other.id, 'delivery_adress': 'Test', 'comment': 'Test'}),
         ]
-        for endpoint, data, field in requests:
+        for endpoint, data in requests:
             with self.subTest(endpoint=endpoint):
                 response = self.client.post(f'/api/{endpoint}/', data, format='json')
-                assert response.status_code == 400
-                assert field in response.json()
+                assert response.status_code == 403
 
     def test_shared_product_includes_all_of_its_pictures(self):
         product = baker.make(Product)
@@ -152,6 +155,8 @@ class UserDataAccessTestCase(TestCase):
 
     def test_order_access_follows_customer_and_assigned_courier(self):
         courier = baker.make(User)
+        courier.profile.role = Profile.Role.courier
+        courier.profile.save(update_fields=['role'])
         self.user.profile.phone = '+79990001234'
         self.user.profile.save()
         order = baker.make(Order, user=self.other, client=self.user)
@@ -178,35 +183,62 @@ class UserDataAccessTestCase(TestCase):
 
         response = self.client.get(delivery_url)
         assert response.status_code == 200
-        delivery_data = response.json()
-        delivery_data['delivery_status'] = Delivery.DeliveryStatus.in_transit
+        assert response.json()['delivery_adress'] == order.delivery_adress
+        assert response.json()['client_phone'] == self.user.profile.phone
+        assert response.json()['order_lines'][0]['id'] == item.id
+        delivery_data = {'delivery_status': Delivery.DeliveryStatus.in_transit}
+        assert self.client.patch(delivery_url, delivery_data, format='json').status_code == 403
         self.confirm_totp()
-        assert self.client.put(delivery_url, delivery_data, format='json').status_code == 200
-        assert self.client.patch(order_url, {'client': courier.id}, format='json').status_code == 400
+        assert self.client.patch(delivery_url, {'courier': self.other.id}, format='json').status_code == 400
+        assert self.client.patch(delivery_url, delivery_data, format='json').status_code == 200
+        assert self.client.patch(order_url, {'client': courier.id}, format='json').status_code == 403
+        assert self.client.post('/api/orders/checkout/', {}, format='json').status_code == 403
         assert self.client.get(payment_url).status_code == 404
 
         self.client.force_authenticate(self.user)
         for url in (order_url, item_url, delivery_url, payment_url):
             assert self.client.get(url).status_code == 200
+        assert self.client.get(order_url).json()['delivery_status'] == Delivery.DeliveryStatus.in_transit
+        assert self.client.patch(delivery_url, delivery_data, format='json').status_code == 403
 
         self.client.force_authenticate(self.other)
         for url in (order_url, item_url, delivery_url, payment_url):
             assert self.client.get(url).status_code == 404
 
     def test_customer_can_create_order_with_products_from_the_shared_catalog(self):
-        response = self.client.post('/api/orders/', {
-            'delivery_adress': 'Test address', 'comment': 'Test comment',
+        product = baker.make(Product, price=25, stock_quantity=4)
+        response = self.client.post('/api/orders/checkout/', {
+            'delivery_adress': 'Test address', 'comment': 'Test comment', 'total_price': 1,
+            'items': [{'product': product.id, 'quantity': 1}, {'product': product.id, 'quantity': 2}],
         }, format='json')
         assert response.status_code == 201
         order_id = response.json()['id']
         order = Order.objects.get(id=order_id)
         assert order.client_id == order.user_id == self.user.id
 
-        product = baker.make(Product)
-        response = self.client.post('/api/order-items/', {
-            'order': order_id, 'product': product.id, 'quantity': 1,
+        assert order.total_price == 75
+        assert order.items.get().quantity == 3
+        assert order.items.get().price_at_time == 25
+        assert order.payment.amount == 75
+        assert order.payment.payment_method == Payment.PaymentMethod.cash
+        newest_order = self.client.get('/api/orders/', {'page': 1}).json()['results'][0]
+        assert newest_order['id'] == order.id
+        assert newest_order['order_lines'][0]['name'] == product.name
+        product.refresh_from_db()
+        assert product.stock_quantity == 1
+
+    def test_checkout_rolls_back_if_any_product_is_out_of_stock(self):
+        first = baker.make(Product, price=10, stock_quantity=2)
+        second = baker.make(Product, price=20, stock_quantity=0)
+        order_count = Order.objects.count()
+        response = self.client.post('/api/orders/checkout/', {
+            'delivery_adress': 'Test address',
+            'items': [{'product': first.id, 'quantity': 1}, {'product': second.id, 'quantity': 1}],
         }, format='json')
-        assert response.status_code == 201
+        assert response.status_code == 400
+        first.refresh_from_db()
+        assert first.stock_quantity == 2
+        assert Order.objects.count() == order_count
 
     def test_user_list_is_limited_and_read_only(self):
         response = self.client.get('/api/users/')
@@ -535,6 +567,9 @@ class DeliveryViewSetTestCase(TestCase):
             "courier": courier.id,
             "delivery_status": Delivery.DeliveryStatus.assigned,
         }
+        assert self.client.post("/api/deliveries/", request_data, format="json").status_code == 400
+        courier.profile.role = Profile.Role.courier
+        courier.profile.save(update_fields=['role'])
         r = self.client.post("/api/deliveries/", request_data, format="json")
         assert r.status_code == status.HTTP_201_CREATED
 

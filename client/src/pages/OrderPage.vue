@@ -4,6 +4,10 @@ import ColumnFilters from '@/components/ColumnFilters.vue';
 import Pagination from '@/components/Pagination.vue';
 import UserFilter from '@/components/UserFilter.vue';
 import { computed, onBeforeMount, ref, watch } from 'vue';
+import { storeToRefs } from 'pinia';
+import useProfileStore from '@/stores/profileStore';
+
+const { isSuperuser } = storeToRefs(useProfileStore());
 
 const statuses = {
   created: "Создан",
@@ -11,6 +15,12 @@ const statuses = {
   delivering: "В доставке",
   completed: "Завершен",
   cancelled: "Отменен"
+};
+const deliveryStatuses = {
+  assigned: 'Назначена',
+  in_transit: 'В пути',
+  delivered: 'Доставлена',
+  failed: 'Ошибка доставки',
 };
 const filterFields = [
   { name: 'id', label: 'Номер заказа', type: 'number' },
@@ -50,12 +60,12 @@ async function fetchOrders(newPage = page.value) {
   const params = { ...activeFilters, user: selectedUser.value, page: newPage };
   const [list, summary] = await Promise.all([
     axios.get("/api/orders/", { params }),
-    axios.get("/api/orders/stats/", { params }),
+    isSuperuser.value ? axios.get("/api/orders/stats/", { params }) : null,
   ]);
   if (params.user !== selectedUser.value || newPage !== page.value || activeFilters !== filters.value) return;
   orders.value = list.data.results;
   total.value = list.data.count;
-  stats.value = summary.data;
+  stats.value = summary?.data;
 }
 
 async function fetchUsers() {
@@ -99,7 +109,7 @@ function getClientName(clientId) {
 onBeforeMount(async () => {
   await Promise.all([
     fetchOrders(),
-    fetchUsers()
+    isSuperuser.value ? fetchUsers() : null
   ]);
 });
 watch([selectedUser, filters], () => fetchOrders(1));
@@ -107,10 +117,10 @@ watch([selectedUser, filters], () => fetchOrders(1));
 
 <template>
   <div class="container my-4">
-    <h2>Управление заказами</h2>
-    <UserFilter v-model="selectedUser" />
+    <h2>{{ isSuperuser ? 'Управление заказами' : 'Мои заказы' }}</h2>
+    <UserFilter v-if="isSuperuser" v-model="selectedUser" />
 
-    <form @submit.prevent.stop="onOrderAdd" class="card p-3 mb-4 shadow-sm">
+    <form v-if="isSuperuser" @submit.prevent.stop="onOrderAdd" class="card p-3 mb-4 shadow-sm">
       <h5 class="mb-3">Добавить новый заказ</h5>
       <div class="row g-3">
         <div class="col-md-6">
@@ -184,8 +194,8 @@ watch([selectedUser, filters], () => fetchOrders(1));
       </div>
     </form>
 
-    <ColumnFilters :fields="filterFields" :apply-filters="values => filters = values" />
-    <a :href="exportUrl" class="btn btn-success mb-3">Скачать Excel</a>
+    <ColumnFilters v-if="isSuperuser" :fields="filterFields" :apply-filters="values => filters = values" />
+    <a v-if="isSuperuser" :href="exportUrl" class="btn btn-success mb-3">Скачать Excel</a>
     <div class="card shadow-sm">
       <div v-if="stats" class="card-header">
         Всего заказов: {{ stats.total }} · Завершено: {{ stats.completed }} ·
@@ -194,6 +204,7 @@ watch([selectedUser, filters], () => fetchOrders(1));
       <div class="card-body">
         <div v-if="orders.length === 0" class="text-center text-muted py-3">
           Заказы не найдены.
+          <router-link v-if="!isSuperuser" to="/products">Открыть каталог</router-link>
         </div>
         <div 
           v-for="item in orders" 
@@ -203,20 +214,32 @@ watch([selectedUser, filters], () => fetchOrders(1));
           <div>
             <strong>Заказ #{{ item.id }}</strong> — <strong>{{ item.total_price }} руб.</strong>
             <span class="badge bg-info text-dark ms-2">{{ statuses[item.status] || item.status }}</span>
-            <div class="text-muted small">
+            <div v-if="isSuperuser" class="text-muted small">
               Клиент: {{ getClientName(item.client) }}
+            </div>
+            <div v-else class="text-muted small">
+              Доставка: {{ deliveryStatuses[item.delivery_status] || 'Ожидает назначения' }}
             </div>
             <div class="text-muted small" v-if="item.delivery_adress">
               Адрес: {{ item.delivery_adress }}
             </div>
-            <div class="text-muted small" v-if="item.client_phone">
+            <div class="text-muted small" v-if="isSuperuser && item.client_phone">
               Телефон: {{ item.client_phone }}
             </div>
             <div class="text-muted small" v-if="item.comment">
               Комментарий: {{ item.comment }}
             </div>
+            <details v-if="!isSuperuser" class="mt-2">
+              <summary>Состав заказа</summary>
+              <p v-if="!item.order_lines.length" class="text-muted mb-0">В заказе пока нет товаров.</p>
+              <ul v-else class="mb-0">
+                <li v-for="line in item.order_lines" :key="line.id">
+                  {{ line.name }} × {{ line.quantity }} <span class="text-muted">({{ line.price_at_time }} ₽ за ед.)</span>
+                </li>
+              </ul>
+            </details>
           </div>
-          <div class="btn-group">
+          <div v-if="isSuperuser" class="btn-group">
             <button
               class="btn btn-outline-success btn-sm"
               @click="onOrderEditClick(item)"
@@ -234,7 +257,7 @@ watch([selectedUser, filters], () => fetchOrders(1));
 
     <Pagination :page="page" :total="total" @change="fetchOrders" />
 
-    <div class="modal fade" id="editOrderModal" tabindex="-1">
+    <div v-if="isSuperuser" class="modal fade" id="editOrderModal" tabindex="-1">
       <div class="modal-dialog">
         <div class="modal-content">
           <div class="modal-header">
