@@ -138,7 +138,7 @@ watch([selectedUser, filters], () => fetchDeliveries(1));
 
 <template>
   <div class="container my-4">
-    <h2>{{ isSuperuser ? 'Управление доставками' : 'Мои доставки' }}</h2>
+    <h1 class="page-title">{{ isSuperuser ? 'Управление доставками' : 'Мои доставки' }}</h1>
     <UserFilter v-if="isSuperuser" v-model="selectedUser" />
     <router-link v-else class="btn btn-outline-secondary mb-3" to="/totp">Подтвердить код TOTP</router-link>
 

@@ -42,7 +42,7 @@ watch([selectedUser, filters], () => fetchProfiles(1));
 
 <template>
     <div class="container my-4">
-        <h2>{{ isSuperuser ? 'Профили' : 'Мой профиль' }}</h2>
+        <h1 class="page-title">{{ isSuperuser ? 'Профили' : 'Мой профиль' }}</h1>
         <UserFilter v-if="isSuperuser" v-model="selectedUser" />
         <ColumnFilters v-if="isSuperuser" :fields="filterFields" :apply-filters="values => filters = values" />
         <p v-if="stats" class="text-muted">

@@ -27,6 +27,7 @@ async function onLoginClick() {
 <template>
     <div class="d-flex justify-content-center p-4">
         <form style="width: 350px" @submit.prevent.stop="onLoginClick">
+            <h1 class="page-title">Вход</h1>
             <div class="mb-3">
                 <label class="form-label">Логин</label>
                 <input v-model="username" required type="text" class="form-control" >

@@ -116,7 +116,7 @@ watch([selectedUser, filters], () => fetchPayments(1));
 
 <template>
   <div class="container my-4">
-    <h2>Управление платежами</h2>
+    <h1 class="page-title">Управление платежами</h1>
     <UserFilter v-model="selectedUser" />
 
     <form @submit.prevent.stop="onPaymentAdd" class="card p-3 mb-4 shadow-sm">

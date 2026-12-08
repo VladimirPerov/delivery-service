@@ -97,7 +97,7 @@ watch([selectedUser, filters], () => fetchOrderItems(1));
 
 <template>
   <div class="container my-4">
-    <h2>Управление позициями заказа</h2>
+    <h1 class="page-title">Управление позициями заказа</h1>
     <UserFilter v-model="selectedUser" />
 
     <form @submit.prevent.stop="onOrderItemAdd" class="card p-3 mb-4 shadow-sm">

@@ -31,7 +31,7 @@ async function onLogoutButtonClick() {
 </script>
 
 <template>
-    <nav class="navbar navbar-expand-lg bg-body-tertiary mb-4">
+    <nav class="navbar navbar-expand-lg site-nav mb-4">
         <div class="container-fluid">
             <router-link class="navbar-brand" to="/">Доставка</router-link>
             <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav"

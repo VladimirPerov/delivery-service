@@ -120,7 +120,7 @@ watch(filters, () => fetchCategories(1));
 
 <template>
   <div class="container my-4">
-    <h2>Управление категориями</h2>
+    <h1 class="page-title">Управление категориями</h1>
 
     <form @submit.prevent.stop="onCategoryAdd" class="card p-3 mb-4 shadow-sm">
       <h5 class="mb-3">Добавить новую категорию</h5>

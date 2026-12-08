@@ -35,7 +35,7 @@ async function checkout() {
 
 <template>
     <div class="container my-4">
-        <h2>Корзина</h2>
+        <h1 class="page-title">Корзина</h1>
         <template v-if="!cart.items.length">
             <p>Корзина пуста.</p>
             <router-link class="btn btn-primary" to="/products">В каталог</router-link>

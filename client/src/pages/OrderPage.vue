@@ -117,7 +117,7 @@ watch([selectedUser, filters], () => fetchOrders(1));
 
 <template>
   <div class="container my-4">
-    <h2>{{ isSuperuser ? 'Управление заказами' : 'Мои заказы' }}</h2>
+    <h1 class="page-title">{{ isSuperuser ? 'Управление заказами' : 'Мои заказы' }}</h1>
     <UserFilter v-if="isSuperuser" v-model="selectedUser" />
 
     <form v-if="isSuperuser" @submit.prevent.stop="onOrderAdd" class="card p-3 mb-4 shadow-sm">

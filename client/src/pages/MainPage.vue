@@ -51,7 +51,7 @@ onBeforeMount(async () => {
 
 <template>
     <div class="container my-4">
-        <h1>Сервис доставки еды</h1>
+        <h1 class="page-title">Главная страница</h1>
         <template v-if="profile.isAuthenticated">
             <section class="card shadow-sm mt-3">
                 <div class="card-body">

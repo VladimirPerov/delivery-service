@@ -25,7 +25,7 @@ async function checkKey() {
 <template>
     <div class="container py-4">
         <section class="card mx-auto align-items-center gap-3 p-3 p-sm-4 totp-card">
-            <h1 class="h4 mb-0 text-center">Двухфакторное подтверждение</h1>
+            <h1 class="page-title mb-0 text-center">Двухфакторное подтверждение</h1>
             <button type="button" class="btn btn-primary" @click="onGenerateClick">Сгенерировать код</button>
             <QrcodeVue v-if="totp_url" :size="240" :value="totp_url" class="totp-qr" />
 

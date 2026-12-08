@@ -202,7 +202,7 @@ watch(filters, () => fetchProducts(1));
 
 <template>
   <div class="container my-4">
-    <h2>{{ isSuperuser ? 'Управление товарами' : 'Каталог' }}</h2>
+    <h1 class="page-title">{{ isSuperuser ? 'Управление товарами' : 'Каталог' }}</h1>
 
     <form v-if="isSuperuser" @submit.prevent.stop="onProductAdd" class="card p-3 mb-4 shadow-sm">
       <h5 class="mb-3">Добавить новый продукт</h5>
@@ -320,7 +320,7 @@ watch(filters, () => fetchProducts(1));
 
     <template v-else>
       <p v-if="!products.length" class="text-muted">Товары не найдены.</p>
-      <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-4 g-3">
+      <div class="catalog-grid row row-cols-1 row-cols-sm-2 row-cols-lg-4 g-3">
         <div v-for="item in products" :key="item.id" class="col">
           <div class="card h-100 overflow-hidden">
             <button v-if="getProductPictures(item).length" class="ratio ratio-4x3 border-0 p-0" type="button"
