@@ -43,6 +43,11 @@ const useProfileStore = defineStore('profileStore', () => {
         await fetchMe();
     }
 
+    async function register(username, password) {
+        await axios.post('/api/profile/register/', { username, password });
+        await fetchMe();
+    }
+
     return {
         isAuthenticated,
         userName,
@@ -53,6 +58,7 @@ const useProfileStore = defineStore('profileStore', () => {
 
         fetchMe,
         login,
+        register,
         logout,
     }
 })

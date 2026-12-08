@@ -37,6 +37,7 @@ async function onLoginClick() {
                 <input v-model="password" required type="password" class="form-control">
             </div>
             <button class="btn btn-primary">Войти</button>
+            <router-link class="ms-3" to="/register">Зарегистрироваться</router-link>
             <p v-if="error" class="text-danger mt-2" role="alert">{{ error }}</p>
         </form>
     </div>

@@ -11,7 +11,8 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Avg, Count, Sum
 from django.http import FileResponse
 
@@ -19,6 +20,8 @@ from django.contrib.auth.models import User
 from django.contrib.auth import logout as django_logout
 from django.contrib.auth import login as django_login
 from django.contrib.auth import authenticate
+from django.contrib.auth.password_validation import validate_password
+from django.contrib.auth.validators import UnicodeUsernameValidator
 
 from delivery.models import *
 from delivery.permissions import AdminWrites, DeliveryEditor, TotpRequired, is_courier
@@ -397,13 +400,33 @@ class AuthProfileViewSet(GenericViewSet):
         return Response({'success': True})
 
     @action(detail=False, url_path="register", methods=['POST'])
-    def register(self, *args, **kwargs):
-        username = self.request.data['username']
-        password = self.request.data['password']
-        User.objects.create_user(
-            
-        )
-        pass
+    def register(self, request):
+        class RegisterSerializer(serializers.Serializer):
+            username = serializers.CharField(max_length=150, validators=[UnicodeUsernameValidator()])
+            password = serializers.CharField(trim_whitespace=False, write_only=True)
+
+        serializer = RegisterSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        username = User.normalize_username(serializer.validated_data['username'])
+        password = serializer.validated_data['password']
+
+        try:
+            validate_password(password, User(username=username))
+        except DjangoValidationError as error:
+            raise ValidationError({'password': error.messages}) from error
+
+        try:
+            with transaction.atomic():
+                user = User.objects.create_user(username=username, password=password)
+                user.profile.role = Profile.Role.client
+                user.profile.save(update_fields=['role'])
+        except IntegrityError:
+            if User.objects.filter(username=username).exists():
+                raise ValidationError({'username': ['Логин уже занят.']}) from None
+            raise
+
+        django_login(request, user)
+        return Response({'success': True}, status=201)
 
     @action(detail=False, url_path="activate_user", methods=['POST'])
     def activate_user(self, *args, **kwargs):

@@ -13,6 +13,35 @@ from delivery.models import *
 User = get_user_model()
 
 
+class RegistrationTestCase(TestCase):
+    def test_registration_creates_and_signs_in_a_client(self):
+        response = self.client.post('/api/profile/register/', {
+            'username': 'new-buyer', 'password': 'MintSoup_492!Sky',
+            'role': Profile.Role.courier, 'is_superuser': True,
+        }, content_type='application/json')
+        assert response.status_code == 201
+        user = User.objects.get(username='new-buyer')
+        assert user.check_password('MintSoup_492!Sky')
+        assert not user.is_superuser
+        me = self.client.get('/api/profile/me/').json()
+        assert me['is_authenticated'] and me['username'] == user.username
+        assert me['role'] == Profile.Role.client
+
+    def test_registration_rejects_taken_login_and_weak_password(self):
+        baker.make(User, username='taken-buyer')
+        for username, password, field in [
+            ('taken-buyer', 'MintSoup_492!Sky', 'username'),
+            ('another-buyer', '12345678', 'password'),
+        ]:
+            with self.subTest(field=field):
+                response = self.client.post('/api/profile/register/', {
+                    'username': username, 'password': password,
+                }, content_type='application/json')
+                assert response.status_code == 400
+                assert field in response.json()
+        assert User.objects.count() == 1
+
+
 class UserDataAccessTestCase(TestCase):
     def confirm_totp(self):
         response = self.client.post('/api/profile/refresh-totp/')

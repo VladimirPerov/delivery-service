@@ -5,12 +5,13 @@ import { storeToRefs } from 'pinia'
 
 const profileStore = useProfileStore();
 const { isAuthenticated, userName } = storeToRefs(profileStore);
+const publicPages = ['/', '/login', '/register'];
 </script>
 
 <template>
   <nav-bar></nav-bar>
   <div>
-    <router-view v-if="isAuthenticated || $route.path === '/login' || $route.path === '/'" :key="userName"></router-view>
+    <router-view v-if="isAuthenticated || publicPages.includes($route.matched[0]?.path)" :key="userName"></router-view>
     <div v-else class="container">
       Для просмотра данных <router-link to="/login">войдите в приложение</router-link>.
     </div>
