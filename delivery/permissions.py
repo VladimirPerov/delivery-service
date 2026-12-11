@@ -21,7 +21,7 @@ class DeliveryEditor(BasePermission):
 
 
 class TotpRequired(BasePermission):
-    message = "Вы двойную авторизацию не прошли"
+    message = "Вы не прошли двойную авторизацию"
 
     def has_permission(self, request, view):
         totp_timeout = request.session.get('totp_timeout', 0)

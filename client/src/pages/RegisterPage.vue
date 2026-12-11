@@ -18,8 +18,12 @@ async function onRegisterClick() {
         await profileStore.register(username.value, password.value);
         await router.replace(profileStore.homePage);
     } catch (requestError) {
-        const data = requestError.response?.data;
-        error.value = data?.username?.[0] || data?.password?.[0] || 'Не удалось зарегистрироваться.';
+        const response = requestError.response;
+        const data = response?.data;
+        const fallback = response
+            ? `Не удалось зарегистрироваться (HTTP ${response.status}).`
+            : 'Сервер недоступен. Проверьте, запущен ли Django.';
+        error.value = data?.username?.[0] || data?.password?.[0] || data?.detail || fallback;
     } finally {
         submitting.value = false;
     }
