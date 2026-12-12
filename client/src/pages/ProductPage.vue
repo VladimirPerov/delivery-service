@@ -128,11 +128,7 @@ async function onProductAdd() {
     formData.set('stock_quantity', productToAdd.value.stock_quantity);
     formData.set('product_type', productToAdd.value.product_type);
 
-    const r = await axios.post("/api/products/", formData, {
-        headers: {
-            'Content-Type': 'multipart/form-data'
-        }
-    });
+    const r = await axios.post("/api/products/", formData);
 
     await uploadProductPictures(r.data.id, productAddPicturesRef.value.files);
     
@@ -168,11 +164,7 @@ async function onUpdateProduct() {
     formData.set('stock_quantity', productToEdit.value.stock_quantity);
     formData.set('product_type', productToEdit.value.product_type);
 
-    await axios.put(`/api/products/${productToEdit.value.id}/`, formData, {
-        headers: {
-            'Content-Type': 'multipart/form-data'
-        }
-    });
+    await axios.put(`/api/products/${productToEdit.value.id}/`, formData);
 
     await uploadProductPictures(productToEdit.value.id, productEditPicturesRef.value.files);
 

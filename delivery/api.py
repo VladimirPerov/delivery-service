@@ -381,13 +381,13 @@ class AuthProfileViewSet(GenericViewSet):
 
         return Response(data)
 
-    @action(detail=False, url_path="logout", methods=['POST'])
+    @action(detail=False, methods=['POST'])
     def logout(self, *args, **kwargs):
         django_logout(self.request)
 
         return Response()
 
-    @action(detail=False, url_path="login", methods=['POST'])
+    @action(detail=False, methods=['POST'])
     def login(self, request, *args, **kwargs):
         username = request.data['username']
         password = request.data['password']
@@ -399,7 +399,7 @@ class AuthProfileViewSet(GenericViewSet):
         django_login(request, user)
         return Response({'success': True})
 
-    @action(detail=False, url_path="register", methods=['POST'])
+    @action(detail=False, methods=['POST'])
     def register(self, request):
         class RegisterSerializer(serializers.Serializer):
             username = serializers.CharField(max_length=150, validators=[UnicodeUsernameValidator()])

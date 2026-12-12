@@ -4,8 +4,7 @@ import { ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import useProfileStore from '@/stores/profileStore';
 
-defineProps(['modelValue']);
-const emit = defineEmits(['update:modelValue']);
+const selectedUser = defineModel();
 const profileStore = useProfileStore();
 const { isSuperuser } = storeToRefs(profileStore);
 const users = ref([]);
@@ -22,9 +21,9 @@ watch(isSuperuser, async () => {
     <div v-if="isSuperuser" class="mb-3">
         <label class="form-label">
             Пользователь
-            <select class="form-select" :value="modelValue" @change="emit('update:modelValue', $event.target.value)">
+            <select class="form-select" v-model="selectedUser">
                 <option value="">Все пользователи</option>
-                <option v-for="user in users" :key="user.id" :value="user.id">{{ user.username }}</option>
+                <option v-for="user in users" :key="user.id" :value="String(user.id)">{{ user.username }}</option>
             </select>
         </label>
     </div>

@@ -64,11 +64,7 @@ async function onCategoryAdd() {
   formData.set('name', categoryToAdd.value.name);
   formData.set('description', categoryToAdd.value.description);
 
-  await axios.post("/api/categories/", formData, {
-    headers: {
-      'Content-Type': 'multipart/form-data'
-    }
-  });
+  await axios.post("/api/categories/", formData);
   
   categoryToAdd.value = {
     name: '',
@@ -94,11 +90,7 @@ async function onUpdateCategory() {
   formData.set('name', categoryToEdit.value.name);
   formData.set('description', categoryToEdit.value.description || '');
 
-  await axios.put(`/api/categories/${categoryToEdit.value.id}/`, formData, {
-    headers: {
-      'Content-Type': 'multipart/form-data'
-    }
-  });
+  await axios.put(`/api/categories/${categoryToEdit.value.id}/`, formData);
 
   if (categoryEditPictureRef.value) categoryEditPictureRef.value.value = '';
   categoryEditImageUrl.value = null;
