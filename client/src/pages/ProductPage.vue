@@ -23,7 +23,10 @@ const stats = ref(null);
 const products = ref([]);
 const categories = ref([]);
 const catalogFields = computed(() => {
-  const options = Object.fromEntries(categories.value.map(category => [category.id, category.name]));
+  const options = {};
+  for (const category of categories.value) {
+    options[category.id] = category.name;
+  }
   return [filterFields[0], { name: 'category', label: 'Категория', options }];
 });
 

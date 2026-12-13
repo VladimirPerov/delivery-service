@@ -5,7 +5,6 @@ from random import choice, randint
 from django.contrib.auth.models import User
 from django.core.files.base import ContentFile
 from django.core.management.base import BaseCommand
-from django.db import transaction
 from django.utils import timezone
 from faker import Faker
 from PIL import Image, ImageDraw
@@ -86,7 +85,7 @@ class Command(BaseCommand):
                 file = make_picture(f'Product {product.id} - photo {number}')
                 picture.picture.save(filename, file)
 
-        for i in range(1000):
+        for _ in range(1000):
             customer = choice(customers)
             courier = choice(couriers)
             product = choice(products)

@@ -11,7 +11,7 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Avg, Count, Sum
 from django.http import FileResponse
@@ -92,16 +92,12 @@ class ProfileViewSet(viewsets.ModelViewSet):
         return Response(stats)
 
 
-class CatalogViewSet(viewsets.ModelViewSet):
-    permission_classes = [AdminWrites]
-
-
-
-class CategoryViewSet(CatalogViewSet):
+class CategoryViewSet(viewsets.ModelViewSet):
     filterset_fields = {'name': ['icontains'], 'description': ['icontains']}
     pagination_class = ListPagination
     queryset = Category.objects.all()
     serializer_class = CategorySerializer
+    permission_classes = [AdminWrites]
 
     @action(detail=False, methods=['GET'])
     def stats(self, request):
@@ -114,11 +110,12 @@ class CategoryViewSet(CatalogViewSet):
         return Response(stats)
 
 
-class ProductViewSet(CatalogViewSet):
+class ProductViewSet(viewsets.ModelViewSet):
     filterset_fields = {'name': ['icontains'], 'price': ['exact'], 'stock_quantity': ['exact'], 'category': ['exact']}
     pagination_class = ListPagination
     queryset = Product.objects.prefetch_related('pictures')
     serializer_class = ProductSerializer
+    permission_classes = [AdminWrites]
 
     @action(detail=False, methods=['GET'])
     def stats(self, request):
@@ -133,9 +130,10 @@ class ProductViewSet(CatalogViewSet):
         return Response(stats)
 
 
-class ProductPictureViewSet(CatalogViewSet):
+class ProductPictureViewSet(viewsets.ModelViewSet):
     queryset = ProductPicture.objects.all()
     serializer_class = ProductPictureSerializer
+    permission_classes = [AdminWrites]
 
     @action(detail=False, methods=['GET'])
     def stats(self, request):
@@ -181,24 +179,26 @@ class OrderViewSet(viewsets.ModelViewSet):
             product_id = item['product']
             quantities[product_id] = quantities.get(product_id, 0) + item['quantity']
 
-        with transaction.atomic():
-            order = Order.objects.create(user=user, client=user, **data)
-            total = 0
-            for product_id, quantity in sorted(quantities.items()):
-                product = Product.objects.select_for_update().filter(pk=product_id).first()
-                if product is None:
-                    raise ValidationError({'items': 'Один из товаров больше недоступен.'})
-                if product.stock_quantity < quantity:
-                    raise ValidationError({'items': f'Недостаточно товара: {product.name}.'})
+        products = Product.objects.filter(id__in=quantities).order_by('id')
+        if len(products) != len(quantities):
+            raise ValidationError({'items': 'Один из товаров больше недоступен.'})
 
-                product.stock_quantity -= quantity
-                product.save(update_fields=['stock_quantity'])
-                OrderItem.objects.create(order=order, product=product, quantity=quantity, price_at_time=product.price)
-                total += product.price * quantity
+        total = 0
+        for product in products:
+            quantity = quantities[product.id]
+            if product.stock_quantity < quantity:
+                raise ValidationError({'items': f'Недостаточно товара: {product.name}.'})
+            total += product.price * quantity
 
-            order.total_price = OrderSerializer().fields['total_price'].run_validation(total)
-            order.save(update_fields=['total_price'])
-            Payment.objects.create(user=user, order=order, amount=order.total_price, payment_method=Payment.PaymentMethod.cash)
+        total = OrderSerializer().fields['total_price'].run_validation(total)
+        order = Order.objects.create(user=user, client=user, total_price=total, **data)
+        for product in products:
+            quantity = quantities[product.id]
+            product.stock_quantity -= quantity
+            product.save(update_fields=['stock_quantity'])
+            OrderItem.objects.create(order=order, product=product, quantity=quantity, price_at_time=product.price)
+
+        Payment.objects.create(user=user, order=order, amount=total, payment_method=Payment.PaymentMethod.cash)
 
         return Response({'id': order.id}, status=201)
 
@@ -415,16 +415,18 @@ class AuthProfileViewSet(GenericViewSet):
         except DjangoValidationError as error:
             raise ValidationError({'password': error.messages}) from error
 
+        if User.objects.filter(username=username).exists():
+            raise ValidationError({'username': ['Логин уже занят.']})
+
         try:
-            with transaction.atomic():
-                user = User.objects.create_user(username=username, password=password)
-                user.profile.role = Profile.Role.client
-                user.profile.save(update_fields=['role'])
+            user = User.objects.create_user(username=username, password=password)
         except IntegrityError:
             if User.objects.filter(username=username).exists():
                 raise ValidationError({'username': ['Логин уже занят.']}) from None
             raise
 
+        user.profile.role = Profile.Role.client
+        user.profile.save(update_fields=['role'])
         django_login(request, user)
         return Response({'success': True}, status=201)
 

@@ -117,15 +117,6 @@ class OrderSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         return super().create(with_request_author(validated_data, self.context))
 
-    def validate(self, attrs):
-        request = self.context.get('request')
-        if request and not request.user.is_superuser:
-            if self.instance is None:
-                attrs['client'] = request.user
-            elif 'client' in attrs and attrs['client'] != self.instance.client:
-                raise serializers.ValidationError({'client': 'Заказчика может изменить только суперпользователь.'})
-        return attrs
-
     class Meta:
         model = Order
         fields = "__all__"
