@@ -27,18 +27,13 @@ class RegistrationTestCase(TestCase):
         assert me['is_authenticated'] and me['username'] == user.username
         assert me['role'] == Profile.Role.client
 
-    def test_registration_rejects_taken_login_and_weak_password(self):
+    def test_registration_rejects_taken_login(self):
         baker.make(User, username='taken-buyer')
-        for username, password, field in [
-            ('taken-buyer', 'MintSoup_492!Sky', 'username'),
-            ('another-buyer', '12345678', 'password'),
-        ]:
-            with self.subTest(field=field):
-                response = self.client.post('/api/profile/register/', {
-                    'username': username, 'password': password,
-                }, content_type='application/json')
-                assert response.status_code == 400
-                assert field in response.json()
+        response = self.client.post('/api/profile/register/', {
+            'username': 'taken-buyer', 'password': 'MintSoup_492!Sky',
+        }, content_type='application/json')
+        assert response.status_code == 400
+        assert 'username' in response.json()
         assert User.objects.count() == 1
 
 

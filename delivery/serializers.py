@@ -19,33 +19,6 @@ def with_request_author(validated_data, context):
     return {**validated_data, 'user': request.user}
 
 
-def restrict_related_fields(serializer, fields):
-    request = serializer.context.get('request')
-    if not request or request.user.is_superuser:
-        return fields
-
-    for name, field in fields.items():
-        if not isinstance(field, serializers.PrimaryKeyRelatedField) or field.read_only:
-            continue
-
-        model = field.queryset.model
-        if model in (Category, Product):
-            continue
-        if model == User:
-            allowed = Q(id=request.user.id)
-        elif model == Order:
-            allowed = Q(client=request.user)
-            if serializer.Meta.model == OrderItem:
-                allowed |= Q(delivery__courier=request.user)
-        else:
-            allowed = Q(user=request.user)
-
-        if isinstance(serializer.instance, serializer.Meta.model):
-            allowed |= Q(pk=getattr(serializer.instance, f'{name}_id'))
-        field.queryset = field.queryset.filter(allowed)
-    return fields
-
-
 class ProfileSerializer(serializers.ModelSerializer):
     email = serializers.EmailField(source='user.email', read_only=True, default=None)
     date_joined = serializers.DateTimeField(source='user.date_joined', read_only=True, default=None)
@@ -111,9 +84,6 @@ class OrderSerializer(serializers.ModelSerializer):
     order_lines = OrderLineSerializer(source='items', many=True, read_only=True)
     client_phone = serializers.CharField(source='client.profile.phone', read_only=True, default='')
 
-    def get_fields(self):
-        return restrict_related_fields(self, super().get_fields())
-
     def create(self, validated_data):
         return super().create(with_request_author(validated_data, self.context))
 
@@ -124,9 +94,6 @@ class OrderSerializer(serializers.ModelSerializer):
 
 
 class OrderItemSerializer(serializers.ModelSerializer):
-    def get_fields(self):
-        return restrict_related_fields(self, super().get_fields())
-
     class Meta:
         model = OrderItem
         fields = "__all__"
@@ -139,15 +106,41 @@ class DeliverySerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         user = self.context['request'].user
-        if not user.is_superuser and set(self.initial_data) - {'delivery_status'}:
-            raise serializers.ValidationError('Курьер может изменить только статус доставки.')
+
+        if not user.is_superuser:
+            for field in self.initial_data:
+                if field != 'delivery_status':
+                    raise serializers.ValidationError(
+                        'Курьер может изменить только статус доставки.'
+                    )
+
         courier = attrs.get('courier')
-        if courier and (not self.instance or courier.id != self.instance.courier_id) and not is_courier(courier):
-            raise serializers.ValidationError({'courier': 'Выберите пользователя с ролью курьера.'})
+
+        if courier:
+            current_id = self.instance.courier_id if self.instance else None
+
+            if courier.id != current_id and not is_courier(courier):
+                raise serializers.ValidationError({
+                    'courier': 'Выберите пользователя с ролью курьера.'
+                })
+
         return attrs
 
     def get_fields(self):
-        return restrict_related_fields(self, super().get_fields())
+        fields = super().get_fields()
+        request = self.context.get('request')
+        if not request or request.user.is_superuser:
+            return fields
+
+        orders = Q(client=request.user)
+        couriers = Q(id=request.user.id)
+        if isinstance(self.instance, Delivery):
+            orders |= Q(id=self.instance.order_id)
+            couriers |= Q(id=self.instance.courier_id)
+
+        fields['order'].queryset = Order.objects.filter(orders)
+        fields['courier'].queryset = User.objects.filter(couriers)
+        return fields
 
     def create(self, validated_data):
         return super().create(with_request_author(validated_data, self.context))
@@ -159,9 +152,6 @@ class DeliverySerializer(serializers.ModelSerializer):
 
 
 class PaymentSerializer(serializers.ModelSerializer):
-    def get_fields(self):
-        return restrict_related_fields(self, super().get_fields())
-
     def create(self, validated_data):
         return super().create(with_request_author(validated_data, self.context))
 
