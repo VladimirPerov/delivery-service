@@ -3,29 +3,25 @@ from time import time
 
 import pyotp
 from openpyxl import Workbook
-from rest_framework.viewsets import GenericViewSet
-from rest_framework import mixins, viewsets
+from rest_framework import mixins, serializers, viewsets
 from rest_framework.decorators import action
-from rest_framework.pagination import PageNumberPagination
-from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.pagination import PageNumberPagination
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 
-from django.db import IntegrityError
-from django.core.exceptions import ValidationError as DjangoValidationError
+from django.contrib.auth import authenticate, login as django_login, logout as django_logout
+from django.contrib.auth.models import User
 from django.db.models import Avg, Count, Sum
 from django.http import FileResponse
 
-from django.contrib.auth.models import User
-from django.contrib.auth import logout as django_logout
-from django.contrib.auth import login as django_login
-from django.contrib.auth import authenticate
-from django.contrib.auth.password_validation import validate_password
-from django.contrib.auth.validators import UnicodeUsernameValidator
-
-from delivery.models import *
+from delivery.models import Category, Delivery, Order, OrderItem, Payment, Product, ProductPicture, Profile
 from delivery.permissions import AdminWrites, DeliveryEditor, TotpRequired, is_courier
-from delivery.serializers import *
+from delivery.serializers import (
+    CategorySerializer, CheckoutSerializer, DeliverySerializer, OrderItemSerializer, OrderSerializer,
+    PaymentSerializer, ProductPictureSerializer, ProductSerializer, ProfileSerializer, UserSerializer,
+)
+
 
 class ListPagination(PageNumberPagination):
     page_size = 10
@@ -44,15 +40,15 @@ def filter_by_selected_user(queryset, request, field='user_id'):
         return queryset
 
     try:
-        user = int(user)
-        if user < 1 or user > 9223372036854775807:
-            raise ValueError
+        user_id = int(user)
     except ValueError:
+        user_id = 0
+    if not 0 < user_id < 2**63:
         raise ValidationError({'user': 'Укажите корректный ID пользователя.'})
-    return queryset.filter(**{field: user})
+    return queryset.filter(**{field: user_id})
 
 
-class UserViewSet(mixins.ListModelMixin, GenericViewSet):
+class UserViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     queryset = User.objects.all()
     serializer_class = UserSerializer
     permission_classes = [IsAuthenticated]
@@ -76,10 +72,9 @@ class ProfileViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         queryset = super().get_queryset()
         user = self.request.user
-        if not user.is_superuser:
-            return queryset.filter(user=user)
-
-        return filter_by_selected_user(queryset, self.request)
+        if user.is_superuser:
+            return filter_by_selected_user(queryset, self.request)
+        return queryset.filter(user=user)
 
     @action(detail=False, methods=['GET'])
     def stats(self, request):
@@ -313,12 +308,11 @@ class PaymentViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         queryset = super().get_queryset()
         user = self.request.user
-        if not user.is_superuser:
-            if is_courier(user):
-                return queryset.none()
-            return queryset.filter(order__client=user)
-
-        return filter_by_selected_user(queryset, self.request)
+        if user.is_superuser:
+            return filter_by_selected_user(queryset, self.request)
+        if is_courier(user):
+            return queryset.none()
+        return queryset.filter(order__client=user)
 
     @action(detail=False, methods=['GET'])
     def stats(self, request):
@@ -329,7 +323,7 @@ class PaymentViewSet(viewsets.ModelViewSet):
         return Response(stats)
 
 
-class AuthProfileViewSet(GenericViewSet):
+class AuthProfileViewSet(viewsets.GenericViewSet):
     queryset = User.objects.all()
 
     @action(detail=False, url_path="refresh-totp", methods=['POST'], permission_classes=[IsAuthenticated])
@@ -401,35 +395,15 @@ class AuthProfileViewSet(GenericViewSet):
 
     @action(detail=False, methods=['POST'])
     def register(self, request):
-        class RegisterSerializer(serializers.Serializer):
-            username = serializers.CharField(max_length=150, validators=[UnicodeUsernameValidator()])
-            password = serializers.CharField(trim_whitespace=False, write_only=True)
-
-        serializer = RegisterSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        username = User.normalize_username(serializer.validated_data['username'])
-        password = serializer.validated_data['password']
-
-        try:
-            validate_password(password, User(username=username))
-        except DjangoValidationError as error:
-            raise ValidationError({'password': error.messages}) from error
+        username = request.data['username']
+        password = request.data['password']
 
         if User.objects.filter(username=username).exists():
-            raise ValidationError({'username': ['Логин уже занят.']})
+            return Response({'username': ['Логин уже занят.']}, status=400)
 
-        try:
-            user = User.objects.create_user(username=username, password=password)
-        except IntegrityError:
-            if User.objects.filter(username=username).exists():
-                raise ValidationError({'username': ['Логин уже занят.']}) from None
-            raise
-
+        user = User.objects.create_user(username=username, password=password)
         user.profile.role = Profile.Role.client
-        user.profile.save(update_fields=['role'])
+        user.profile.save()
+
         django_login(request, user)
         return Response({'success': True}, status=201)
-
-    @action(detail=False, url_path="activate_user", methods=['POST'])
-    def activate_user(self, *args, **kwargs):
-        pass
