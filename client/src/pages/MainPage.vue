@@ -87,8 +87,8 @@ onBeforeMount(async () => {
                 <router-link class="btn btn-primary" :to="profile.homePage">
                     {{ profile.isSuperuser ? 'Управление заказами' : profile.role === 'courier' ? 'Мои доставки' : 'Открыть каталог' }}
                 </router-link>
-                <router-link v-if="profile.role === 'client' && cart.count" class="btn btn-outline-primary" to="/cart">
-                    В корзину ({{ cart.count }})
+                <router-link v-if="profile.role === 'client' && cart.items.length" class="btn btn-outline-primary" to="/cart">
+                    В корзину
                 </router-link>
             </div>
         </template>

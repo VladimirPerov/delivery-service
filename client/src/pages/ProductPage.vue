@@ -9,6 +9,22 @@ import useCartStore from '@/stores/cartStore';
 
 const { isSuperuser } = storeToRefs(useProfileStore());
 const cart = useCartStore();
+const cartItems = computed(() => {
+  const items = {};
+  for (const item of cart.items) {
+    items[item.id] = item;
+  }
+  return items;
+});
+const addedProductId = ref(null);
+let notificationTimer;
+
+function addToCart(product) {
+  cart.add(product);
+  addedProductId.value = product.id;
+  clearTimeout(notificationTimer);
+  notificationTimer = setTimeout(() => addedProductId.value = null, 2000);
+}
 
 const filterFields = [
   { name: 'name__icontains', label: 'Название' },
@@ -189,6 +205,7 @@ onBeforeMount(async () => {
 });
 
 onBeforeUnmount(() => {
+  clearTimeout(notificationTimer);
   clearPreviews(productAddPreviewUrls);
   clearPreviews(productEditPreviewUrls);
 });
@@ -314,6 +331,11 @@ watch(filters, () => fetchProducts(1));
     </div>
 
     <template v-else>
+      <div class="toast-container position-fixed bottom-0 end-0 p-3 pe-none" role="status">
+        <div v-if="cartItems[addedProductId]" class="toast show text-bg-success border-0 p-3">
+          Добавлено в корзину: {{ cartItems[addedProductId].name }}
+        </div>
+      </div>
       <p v-if="!products.length" class="text-muted">Товары не найдены.</p>
       <div class="catalog-grid row row-cols-1 row-cols-sm-2 row-cols-lg-4 g-3">
         <div v-for="item in products" :key="item.id" class="col">
@@ -328,8 +350,16 @@ watch(filters, () => fetchProducts(1));
             <div class="card-body d-flex flex-column align-items-start">
               <h3 class="h6">{{ item.name }}</h3>
               <p class="fw-semibold mt-auto mb-2">{{ item.price }} ₽</p>
-              <button class="btn btn-primary" type="button" :disabled="Number(item.stock_quantity) < 1"
-                      @click="cart.add(item)">
+              <div v-if="cartItems[item.id]" class="d-flex align-items-center gap-2">
+                <button class="btn btn-outline-secondary" type="button" aria-label="Уменьшить количество"
+                        @click="cart.changeQuantity(cartItems[item.id], -1)">−</button>
+                <span>{{ cartItems[item.id].quantity }}</span>
+                <button class="btn btn-outline-secondary" type="button" aria-label="Увеличить количество"
+                        :disabled="cartItems[item.id].quantity >= Math.floor(item.stock_quantity)"
+                        @click="cart.add(item)">+</button>
+              </div>
+              <button v-else class="btn btn-primary" type="button" :disabled="Number(item.stock_quantity) < 1"
+                      @click="addToCart(item)">
                 {{ Number(item.stock_quantity) < 1 ? 'Нет в наличии' : 'В корзину' }}
               </button>
             </div>

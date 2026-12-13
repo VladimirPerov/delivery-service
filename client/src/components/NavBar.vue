@@ -1,12 +1,10 @@
 <script setup>
 import useProfileStore from '@/stores/profileStore';
-import useCartStore from '@/stores/cartStore';
 import { storeToRefs } from 'pinia';
 import { useRouter } from 'vue-router';
 
 
 const profileStore = useProfileStore();
-const cart = useCartStore();
 const router = useRouter();
 const {
     isAuthenticated,
@@ -57,7 +55,7 @@ async function onLogoutButtonClick() {
                         <template v-if="role === 'client'">
                             <li class="nav-item"><router-link class="nav-link" to="/products">Каталог</router-link></li>
                             <li class="nav-item">
-                                <router-link class="nav-link" to="/cart">Корзина ({{ cart.count }})</router-link>
+                                <router-link class="nav-link" to="/cart">Корзина</router-link>
                             </li>
                             <li class="nav-item"><router-link class="nav-link" to="/orders">Мои заказы</router-link></li>
                         </template>

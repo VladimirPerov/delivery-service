@@ -3,7 +3,6 @@ import { computed, ref } from 'vue';
 
 export default defineStore('cart', () => {
     const items = ref([]);
-    const count = computed(() => items.value.reduce((sum, item) => sum + item.quantity, 0));
     const total = computed(() => items.value.reduce((sum, item) => sum + Number(item.price) * item.quantity, 0));
 
     function add(product) {
@@ -31,5 +30,5 @@ export default defineStore('cart', () => {
         items.value = [];
     }
 
-    return { items, count, total, add, changeQuantity, clear };
+    return { items, total, add, changeQuantity, clear };
 });
