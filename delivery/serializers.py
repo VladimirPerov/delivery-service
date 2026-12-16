@@ -20,8 +20,25 @@ def with_request_author(validated_data, context):
 
 
 class ProfileSerializer(serializers.ModelSerializer):
+    username = serializers.CharField(source='user.username', read_only=True, default=None)
+    role_name = serializers.SerializerMethodField()
     email = serializers.EmailField(source='user.email', read_only=True, default=None)
     date_joined = serializers.DateTimeField(source='user.date_joined', read_only=True, default=None)
+
+    def get_role_name(self, profile):
+        if profile.user and profile.user.is_superuser:
+            return 'Администратор'
+        return profile.get_role_display()
+
+    def get_fields(self):
+        fields = super().get_fields()
+        request = self.context.get('request')
+        if request and not request.user.is_superuser:
+            fields['role'].read_only = True
+            fields['bonus_points'].read_only = True
+            if not is_courier(request.user):
+                fields['is_available'].read_only = True
+        return fields
 
     def create(self, validated_data):
         return super().create(with_request_author(validated_data, self.context))
@@ -81,6 +98,8 @@ class OrderSerializer(serializers.ModelSerializer):
     items = serializers.PrimaryKeyRelatedField(many=True, read_only=True)
     delivery = serializers.PrimaryKeyRelatedField(read_only=True)
     delivery_status = serializers.CharField(source='delivery.delivery_status', read_only=True, default=None)
+    courier_username = serializers.CharField(source='delivery.courier.username', read_only=True, default=None)
+    payment_status = serializers.CharField(read_only=True)
     order_lines = OrderLineSerializer(source='items', many=True, read_only=True)
     client_phone = serializers.CharField(source='client.profile.phone', read_only=True, default='')
 
@@ -101,6 +120,7 @@ class OrderItemSerializer(serializers.ModelSerializer):
 
 class DeliverySerializer(serializers.ModelSerializer):
     delivery_adress = serializers.CharField(source='order.delivery_adress', read_only=True, default=None)
+    comment = serializers.CharField(source='order.comment', read_only=True, default='')
     client_phone = serializers.CharField(source='order.client.profile.phone', read_only=True, default=None)
     order_lines = OrderLineSerializer(source='order.items', many=True, read_only=True, default=[])
 

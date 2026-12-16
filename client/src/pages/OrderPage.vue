@@ -1,5 +1,6 @@
 <script setup>
 import axios from 'axios';
+import bootstrap from 'bootstrap/dist/js/bootstrap.js';
 import ColumnFilters from '@/components/ColumnFilters.vue';
 import Pagination from '@/components/Pagination.vue';
 import UserFilter from '@/components/UserFilter.vue';
@@ -22,6 +23,12 @@ const deliveryStatuses = {
   delivered: 'Доставлена',
   failed: 'Ошибка доставки',
 };
+const paymentStatuses = {
+  pending: 'Ожидает оплаты',
+  paid: 'Оплачен',
+  failed: 'Ошибка оплаты',
+  refunded: 'Возвращён',
+};
 const filterFields = [
   { name: 'id', label: 'Номер заказа', type: 'number' },
   { name: 'total_price', label: 'Сумма, ₽', type: 'number', step: '0.01' },
@@ -39,6 +46,9 @@ const stats = ref(null);
 
 const orders = ref([]);
 const users = ref([]);
+const couriers = ref([]);
+const deliveryToAdd = ref({});
+const savingDelivery = ref(false);
 
 const orderToAdd = ref({
   client: null,
@@ -71,6 +81,7 @@ async function fetchUsers() {
 
 async function onOrderAdd() {
   await axios.post("/api/orders/", orderToAdd.value);
+  alert("Заказ добавлен");
   orderToAdd.value = {
     client: null,
     total_price: '0.00',
@@ -85,12 +96,44 @@ function onOrderEditClick(order) {
   orderToEdit.value = { ...order };
 }
 
+async function onAssignClick(order) {
+  deliveryToAdd.value = { order: order.id, courier: null };
+  try {
+    const r = await axios.get("/api/users/", { params: { profile__role: 2 } });
+    couriers.value = r.data;
+  } catch {
+    alert("Не удалось загрузить список курьеров");
+    return;
+  }
+  bootstrap.Modal.getOrCreateInstance('#assignCourierModal').show();
+}
+
+async function onAssignCourier() {
+  savingDelivery.value = true;
+  try {
+    await axios.post("/api/deliveries/", {
+      ...deliveryToAdd.value,
+      assigned_at: new Date().toISOString()
+    });
+  } catch {
+    alert("Не удалось назначить курьера");
+    return;
+  } finally {
+    savingDelivery.value = false;
+  }
+  bootstrap.Modal.getInstance('#assignCourierModal').hide();
+  alert("Курьер назначен");
+  await fetchOrders(filters.value.status === 'created' ? 1 : page.value);
+}
+
 async function onUpdateOrder() {
   await axios.put(`/api/orders/${orderToEdit.value.id}/`, orderToEdit.value);
+  alert("Заказ изменён");
   await fetchOrders(Object.keys(filters.value).length ? 1 : page.value);
 }
 
 async function onRemoveClick(order) {
+  if (!confirm(`Удалить заказ №${order.id} вместе с его позициями, доставкой и платежом?`)) return;
   await axios.delete(`/api/orders/${order.id}/`);
   if (orders.value.length === 1 && page.value > 1) page.value--;
   await fetchOrders();
@@ -213,8 +256,16 @@ watch([selectedUser, filters], () => fetchOrders(1));
             <div v-if="isSuperuser" class="text-muted small">
               Клиент: {{ getClientName(item.client) }}
             </div>
-            <div v-else class="text-muted small">
+            <div class="text-muted small">
               Доставка: {{ deliveryStatuses[item.delivery_status] || 'Ожидает назначения' }}
+            </div>
+            <div class="text-muted small">Курьер: {{ item.courier_username || 'Не назначен' }}</div>
+            <button v-if="isSuperuser && !item.delivery && (item.status === 'created' || item.status === 'in_progress')"
+                    class="btn btn-success btn-sm my-1" @click="onAssignClick(item)">
+              Назначить курьера
+            </button>
+            <div v-if="!isSuperuser" class="text-muted small">
+              Платёж: {{ paymentStatuses[item.payment_status] || 'Не создан' }}
             </div>
             <div class="text-muted small" v-if="item.delivery_adress">
               Адрес: {{ item.delivery_adress }}
@@ -252,6 +303,31 @@ watch([selectedUser, filters], () => fetchOrders(1));
     </div>
 
     <Pagination :page="page" :total="total" @change="fetchOrders" />
+
+    <div v-if="isSuperuser" class="modal fade" id="assignCourierModal" tabindex="-1" aria-labelledby="assignCourierTitle">
+      <div class="modal-dialog">
+        <form class="modal-content" @submit.prevent="onAssignCourier">
+          <div class="modal-header">
+            <h2 class="modal-title fs-5" id="assignCourierTitle">Назначить курьера на заказ №{{ deliveryToAdd.order }}</h2>
+          </div>
+          <div class="modal-body">
+            <label for="assignCourier" class="form-label">Курьер</label>
+            <select id="assignCourier" class="form-select" v-model="deliveryToAdd.courier" required>
+              <option :value="null" disabled>{{ couriers.length ? 'Выберите курьера' : 'Курьеров нет' }}</option>
+              <option v-for="courier in couriers" :key="courier.id" :value="courier.id">
+                {{ courier.username }}
+              </option>
+            </select>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Закрыть</button>
+            <button type="submit" class="btn btn-primary" :disabled="!deliveryToAdd.courier || savingDelivery">
+              Сохранить
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
 
     <div v-if="isSuperuser" class="modal fade" id="editOrderModal" tabindex="-1">
       <div class="modal-dialog">

@@ -75,6 +75,7 @@ async function fetchOrders() {
 
 async function onPaymentAdd() {
   await axios.post("/api/payments/", paymentToAdd.value);
+  alert("Платёж добавлен");
   paymentToAdd.value = {
     order: null,
     payment_method: 'card',
@@ -90,10 +91,12 @@ function onPaymentEditClick(payment) {
 
 async function onUpdatePayment() {
   await axios.put(`/api/payments/${paymentToEdit.value.id}/`, paymentToEdit.value);
+  alert("Платёж изменён");
   await fetchPayments(Object.keys(filters.value).length ? 1 : page.value);
 }
 
 async function onRemoveClick(payment) {
+  if (!confirm(`Удалить платёж №${payment.id}?`)) return;
   await axios.delete(`/api/payments/${payment.id}/`);
   if (payments.value.length === 1 && page.value > 1) page.value--;
   await fetchPayments();

@@ -12,7 +12,7 @@ from rest_framework.response import Response
 
 from django.contrib.auth import authenticate, login as django_login, logout as django_logout
 from django.contrib.auth.models import User
-from django.db.models import Avg, Count, Sum
+from django.db.models import Avg, Count, F, Sum
 from django.http import FileResponse
 
 from delivery.models import Category, Delivery, Order, OrderItem, Payment, Product, ProductPicture, Profile
@@ -68,6 +68,11 @@ class ProfileViewSet(viewsets.ModelViewSet):
     queryset = Profile.objects.select_related('user')
     serializer_class = ProfileSerializer
     permission_classes = [AdminWrites]
+
+    def get_permissions(self):
+        if self.action in ('update', 'partial_update'):
+            return [IsAuthenticated()]
+        return super().get_permissions()
 
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -147,7 +152,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         'delivery_adress': ['icontains'], 'comment': ['icontains'],
     }
     pagination_class = ListPagination
-    queryset = Order.objects.select_related('client__profile', 'delivery').prefetch_related('items__product')
+    queryset = Order.objects.select_related('client__profile', 'delivery__courier').prefetch_related('items__product')
     serializer_class = OrderSerializer
     permission_classes = [AdminWrites]
 
@@ -158,7 +163,7 @@ class OrderViewSet(viewsets.ModelViewSet):
             return filter_by_selected_user(queryset, self.request)
         if is_courier(user):
             return queryset.filter(delivery__courier=user)
-        return queryset.filter(client=user).order_by('-id')
+        return queryset.filter(client=user).annotate(payment_status=F('payment__status')).order_by('-id')
 
     @action(detail=False, methods=['POST'], permission_classes=[IsAuthenticated])
     def checkout(self, request):
@@ -397,6 +402,9 @@ class AuthProfileViewSet(viewsets.GenericViewSet):
     def register(self, request):
         username = request.data['username']
         password = request.data['password']
+
+        if any(char.isspace() for char in username):
+            return Response({'username': ['Логин не должен содержать пробелы.']}, status=400)
 
         if User.objects.filter(username=username).exists():
             return Response({'username': ['Логин уже занят.']}, status=400)

@@ -65,6 +65,7 @@ async function onCategoryAdd() {
   formData.set('description', categoryToAdd.value.description);
 
   await axios.post("/api/categories/", formData);
+  alert("Категория добавлена");
   
   categoryToAdd.value = {
     name: '',
@@ -91,6 +92,7 @@ async function onUpdateCategory() {
   formData.set('description', categoryToEdit.value.description || '');
 
   await axios.put(`/api/categories/${categoryToEdit.value.id}/`, formData);
+  alert("Категория изменена");
 
   if (categoryEditPictureRef.value) categoryEditPictureRef.value.value = '';
   categoryEditImageUrl.value = null;
@@ -99,6 +101,7 @@ async function onUpdateCategory() {
 }
 
 async function onRemoveClick(category) {
+  if (!confirm(`Удалить категорию «${category.name}»?`)) return;
   await axios.delete(`/api/categories/${category.id}/`);
   if (categories.value.length === 1 && page.value > 1) page.value--;
   await fetchCategories();

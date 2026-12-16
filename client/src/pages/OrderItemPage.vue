@@ -56,6 +56,7 @@ async function fetchOrders() {
 
 async function onOrderItemAdd() {
   await axios.post("/api/order-items/", orderItemToAdd.value);
+  alert("Позиция заказа добавлена");
   orderItemToAdd.value = {
     product: null,
     order: null,
@@ -71,10 +72,12 @@ function onOrderItemEditClick(item) {
 
 async function onUpdateOrderItem() {
   await axios.put(`/api/order-items/${orderItemToEdit.value.id}/`, orderItemToEdit.value);
+  alert("Позиция заказа изменена");
   await fetchOrderItems(Object.keys(filters.value).length ? 1 : page.value);
 }
 
 async function onRemoveClick(item) {
+  if (!confirm(`Удалить позицию №${item.id} из заказа?`)) return;
   await axios.delete(`/api/order-items/${item.id}/`);
   if (orderItems.value.length === 1 && page.value > 1) page.value--;
   await fetchOrderItems();

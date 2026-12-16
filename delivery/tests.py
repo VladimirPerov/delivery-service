@@ -99,7 +99,8 @@ class UserDataAccessTestCase(TestCase):
             with self.subTest(endpoint=endpoint):
                 url = f'/api/{endpoint}/{other.id}/'
                 assert self.client.get(url).status_code == 404
-                assert self.client.patch(url, {}, format='json').status_code == 403
+                expected = 404 if model == Profile else 403
+                assert self.client.patch(url, {}, format='json').status_code == expected
                 assert self.client.delete(url).status_code == 403
                 assert model.objects.filter(id=other.id).exists()
 
@@ -124,9 +125,31 @@ class UserDataAccessTestCase(TestCase):
                 response = self.client.patch(f'/api/{endpoint}/{own.id}/', {
                     'user': self.other.id,
                 }, format='json')
-                assert response.status_code == 403
+                assert response.status_code == (200 if model == Profile else 403)
                 own.refresh_from_db()
                 assert own.user_id == self.user.id
+
+    def test_edit_own_profile(self):
+        profile = self.user.profile
+        profile.role = Profile.Role.client
+        profile.save()
+        url = f'/api/profiles/{profile.id}/'
+        response = self.client.patch(url, {
+            'name': 'Иван', 'phone': '+79991234567', 'role': Profile.Role.courier,
+            'bonus_points': 100, 'is_available': True,
+        }, format='json')
+        assert response.status_code == 200
+        profile.refresh_from_db()
+        assert profile.name == 'Иван' and profile.phone == '+79991234567'
+        assert profile.role == Profile.Role.client
+        assert profile.bonus_points == 0 and not profile.is_available
+
+        profile.role = Profile.Role.courier
+        profile.save()
+        response = self.client.patch(url, {'is_available': True, 'bonus_points': 100}, format='json')
+        assert response.status_code == 200
+        profile.refresh_from_db()
+        assert profile.is_available and profile.bonus_points == 0
 
     def test_superuser_sees_all_and_can_filter_by_user(self):
         self.client.force_authenticate(self.admin)

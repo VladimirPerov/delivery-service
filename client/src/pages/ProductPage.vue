@@ -38,13 +38,16 @@ const stats = ref(null);
 
 const products = ref([]);
 const categories = ref([]);
-const catalogFields = computed(() => {
+const categoryNames = computed(() => {
   const options = {};
   for (const category of categories.value) {
     options[category.id] = category.name;
   }
-  return [filterFields[0], { name: 'category', label: 'Категория', options }];
+  return options;
 });
+const catalogFields = computed(() => [
+  filterFields[0], { name: 'category', label: 'Категория', options: categoryNames.value }
+]);
 
 const productToAdd = ref({
   product_type: 'unit',
@@ -150,6 +153,7 @@ async function onProductAdd() {
     const r = await axios.post("/api/products/", formData);
 
     await uploadProductPictures(r.data.id, productAddPicturesRef.value.files);
+    alert("Товар добавлен");
     
     productToAdd.value = {
       product_type: 'unit',
@@ -186,6 +190,7 @@ async function onUpdateProduct() {
     await axios.put(`/api/products/${productToEdit.value.id}/`, formData);
 
     await uploadProductPictures(productToEdit.value.id, productEditPicturesRef.value.files);
+    alert("Товар изменён");
 
     productEditPicturesRef.value.value = '';
     clearPreviews(productEditPreviewUrls);
@@ -194,6 +199,7 @@ async function onUpdateProduct() {
 }
 
 async function onRemoveClick(product) {
+    if (!confirm(`Удалить товар «${product.name}» вместе с фотографиями?`)) return;
     await axios.delete(`/api/products/${product.id}/`);
     if (products.value.length === 1 && page.value > 1) page.value--;
     await fetchProducts();
@@ -312,6 +318,7 @@ watch(filters, () => fetchProducts(1));
 
                 <div>
                   <strong>{{ item.name }}</strong>
+                  <div class="text-muted small">Категория: {{ categoryNames[item.category] || 'Не указана' }}</div>
                   <div>{{ item.price }} руб.</div>
                   <small class="text-muted">Остаток: {{ item.stock_quantity }}</small>
                 </div>
@@ -349,6 +356,7 @@ watch(filters, () => fetchProducts(1));
             </div>
             <div class="card-body d-flex flex-column align-items-start">
               <h3 class="h6">{{ item.name }}</h3>
+              <p v-if="item.description" class="text-muted small text-break mb-2">{{ item.description }}</p>
               <p class="fw-semibold mt-auto mb-2">{{ item.price }} ₽</p>
               <div v-if="cartItems[item.id]" class="d-flex align-items-center gap-2">
                 <button class="btn btn-outline-secondary" type="button" aria-label="Уменьшить количество"

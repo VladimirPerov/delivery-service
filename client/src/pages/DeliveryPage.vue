@@ -80,6 +80,7 @@ async function onDeliveryAdd() {
     arrival_time: deliveryToAdd.value.arrival_time ? new Date(deliveryToAdd.value.arrival_time).toISOString() : null
   };
   await axios.post("/api/deliveries/", payload);
+  alert("Доставка добавлена");
   deliveryToAdd.value = {
     order: null,
     courier: null,
@@ -111,10 +112,12 @@ async function onUpdateDelivery() {
     window.alert(error.response.data.detail);
     return;
   }
+  alert("Доставка изменена");
   await fetchDeliveries(Object.keys(filters.value).length ? 1 : page.value);
 }
 
 async function onRemoveClick(delivery) {
+  if (!confirm(`Удалить доставку №${delivery.id}?`)) return;
   await axios.delete(`/api/deliveries/${delivery.id}/`);
   if (deliveries.value.length === 1 && page.value > 1) page.value--;
   await fetchDeliveries();
@@ -232,19 +235,24 @@ watch([selectedUser, filters], () => fetchDeliveries(1));
             <div v-if="isSuperuser" class="text-muted small">
               Курьер: {{ getCourierName(item.courier) }}
             </div>
-            <template v-else>
-              <div v-if="item.delivery_adress" class="text-muted small">Адрес: {{ item.delivery_adress }}</div>
-              <div v-if="item.client_phone" class="text-muted small">Телефон: {{ item.client_phone }}</div>
-              <details v-if="item.order" class="mt-2">
-                <summary>Состав заказа</summary>
-                <p v-if="!item.order_lines.length" class="text-muted mb-0">В заказе пока нет товаров.</p>
-                <ul v-else class="mb-0">
-                  <li v-for="line in item.order_lines" :key="line.id">
-                    {{ line.name }} × {{ line.quantity }} <span class="text-muted">({{ line.price_at_time }} ₽ за ед.)</span>
-                  </li>
-                </ul>
-              </details>
-            </template>
+            <div v-if="item.delivery_adress" class="text-muted small">Адрес: {{ item.delivery_adress }}</div>
+            <div v-if="item.client_phone" class="text-muted small">Телефон: {{ item.client_phone }}</div>
+            <div v-if="item.comment" class="small text-break">Комментарий: {{ item.comment }}</div>
+            <div v-if="item.assigned_at" class="text-muted small">
+              Время назначения: {{ new Date(item.assigned_at).toLocaleString('ru-RU') }}
+            </div>
+            <div v-if="item.arrival_time" class="text-muted small">
+              Время вручения: {{ new Date(item.arrival_time).toLocaleString('ru-RU') }}
+            </div>
+            <details v-if="item.order" class="mt-2">
+              <summary>Состав заказа</summary>
+              <p v-if="!item.order_lines.length" class="text-muted mb-0">В заказе пока нет товаров.</p>
+              <ul v-else class="mb-0">
+                <li v-for="line in item.order_lines" :key="line.id">
+                  {{ line.name }} × {{ line.quantity }} <span class="text-muted">({{ line.price_at_time }} ₽ за ед.)</span>
+                </li>
+              </ul>
+            </details>
           </div>
           <div class="btn-group">
             <button

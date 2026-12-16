@@ -130,6 +130,25 @@ class Delivery(models.Model):
         verbose_name_plural = "Доставки"
 
 
+@receiver(post_save, sender=Delivery)
+def update_order_status(sender, instance, **kwargs):
+    order = instance.order
+
+    if not order or order.status == Order.OrderStatus.CANCELLED:
+        return
+
+    if instance.delivery_status == Delivery.DeliveryStatus.assigned:
+        order.status = Order.OrderStatus.IN_PROGRESS
+    elif instance.delivery_status == Delivery.DeliveryStatus.in_transit:
+        order.status = Order.OrderStatus.DELIVERING
+    elif instance.delivery_status == Delivery.DeliveryStatus.delivered:
+        order.status = Order.OrderStatus.COMPLETED
+    else:
+        return
+
+    order.save()
+
+
 class Payment(models.Model):
     user = models.ForeignKey("auth.User", on_delete=models.CASCADE, null=True)
 
