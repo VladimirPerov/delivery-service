@@ -27,6 +27,7 @@ const useProfileStore = defineStore('profileStore', () => {
         if (!isAuthenticated.value) role.value = null;
         else if (isSuperuser.value) role.value = 'admin';
         else role.value = r.data.role === 2 ? 'courier' : 'client';
+        if (role.value === 'client') await useCartStore().loadCart();
         loaded.value = true;
     }
 

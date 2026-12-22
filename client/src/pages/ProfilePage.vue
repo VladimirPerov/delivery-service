@@ -111,6 +111,10 @@ watch([selectedUser, filters], () => fetchProfiles(1));
                         <label class="form-label" for="editPhone">Телефон</label>
                         <input id="editPhone" type="tel" class="form-control mb-3" v-model="profileToEdit.phone" maxlength="20">
 
+                        <label class="form-label" for="editEmail">Электронная почта</label>
+                        <input id="editEmail" type="email" class="form-control mb-3" v-model="profileToEdit.email"
+                               maxlength="254" :disabled="!profileToEdit.user">
+
                         <template v-if="isSuperuser">
                             <label class="form-label" for="editRole">Роль</label>
                             <select id="editRole" class="form-select mb-3" v-model="profileToEdit.role">

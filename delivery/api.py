@@ -15,11 +15,34 @@ from django.contrib.auth.models import User
 from django.db.models import Avg, Count, F, Sum
 from django.http import FileResponse
 
-from delivery.models import Category, Delivery, Order, OrderItem, Payment, Product, ProductPicture, Profile
-from delivery.permissions import AdminWrites, DeliveryEditor, TotpRequired, is_courier
+from delivery.models import (
+    Category,
+    Delivery,
+    Order,
+    OrderItem,
+    Payment,
+    Product,
+    ProductPicture,
+    Profile,
+)
+from delivery.permissions import (
+    AdminWrites,
+    DeliveryEditor,
+    TotpRequired,
+    is_courier,
+)
 from delivery.serializers import (
-    CategorySerializer, CheckoutSerializer, DeliverySerializer, OrderItemSerializer, OrderSerializer,
-    PaymentSerializer, ProductPictureSerializer, ProductSerializer, ProfileSerializer, UserSerializer,
+    CategorySerializer,
+    CheckoutItemSerializer,
+    CheckoutSerializer,
+    DeliverySerializer,
+    OrderItemSerializer,
+    OrderSerializer,
+    PaymentSerializer,
+    ProductPictureSerializer,
+    ProductSerializer,
+    ProfileSerializer,
+    UserSerializer,
 )
 
 
@@ -45,14 +68,20 @@ def filter_by_selected_user(queryset, request, field='user_id'):
         user_id = 0
     if not 0 < user_id < 2**63:
         raise ValidationError({'user': 'Укажите корректный ID пользователя.'})
-    return queryset.filter(**{field: user_id})
+
+    if field == 'order__user_id':
+        return queryset.filter(order__user_id=user_id)
+    return queryset.filter(user_id=user_id)
 
 
 class UserViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     queryset = User.objects.all()
     serializer_class = UserSerializer
     permission_classes = [IsAuthenticated]
-    filterset_fields = {'profile__role': ['exact']}
+
+    filterset_fields = {
+        'profile__role': ['exact'],
+    }
 
     def get_queryset(self):
         if self.request.user.is_superuser:
@@ -61,13 +90,17 @@ class UserViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
 
 
 class ProfileViewSet(viewsets.ModelViewSet):
-    filterset_fields = {
-        'user__id': ['exact'], 'name': ['icontains'], 'phone': ['icontains'], 'bonus_points': ['exact'],
-    }
-    pagination_class = ListPagination
     queryset = Profile.objects.select_related('user')
     serializer_class = ProfileSerializer
+    pagination_class = ListPagination
     permission_classes = [AdminWrites]
+
+    filterset_fields = {
+        'user__id': ['exact'],
+        'name': ['icontains'],
+        'phone': ['icontains'],
+        'bonus_points': ['exact'],
+    }
 
     def get_permissions(self):
         if self.action in ('update', 'partial_update'):
@@ -93,11 +126,15 @@ class ProfileViewSet(viewsets.ModelViewSet):
 
 
 class CategoryViewSet(viewsets.ModelViewSet):
-    filterset_fields = {'name': ['icontains'], 'description': ['icontains']}
-    pagination_class = ListPagination
     queryset = Category.objects.all()
     serializer_class = CategorySerializer
+    pagination_class = ListPagination
     permission_classes = [AdminWrites]
+
+    filterset_fields = {
+        'name': ['icontains'],
+        'description': ['icontains'],
+    }
 
     @action(detail=False, methods=['GET'])
     def stats(self, request):
@@ -111,11 +148,17 @@ class CategoryViewSet(viewsets.ModelViewSet):
 
 
 class ProductViewSet(viewsets.ModelViewSet):
-    filterset_fields = {'name': ['icontains'], 'price': ['exact'], 'stock_quantity': ['exact'], 'category': ['exact']}
-    pagination_class = ListPagination
     queryset = Product.objects.prefetch_related('pictures')
     serializer_class = ProductSerializer
+    pagination_class = ListPagination
     permission_classes = [AdminWrites]
+
+    filterset_fields = {
+        'name': ['icontains'],
+        'price': ['exact'],
+        'stock_quantity': ['exact'],
+        'category': ['exact'],
+    }
 
     @action(detail=False, methods=['GET'])
     def stats(self, request):
@@ -146,15 +189,23 @@ class ProductPictureViewSet(viewsets.ModelViewSet):
 
 
 class OrderViewSet(viewsets.ModelViewSet):
-    filterset_fields = {
-        'id': ['exact'], 'status': ['exact'], 'total_price': ['exact'],
-        'client__username': ['icontains'], 'client__profile__phone': ['icontains'],
-        'delivery_adress': ['icontains'], 'comment': ['icontains'],
-    }
-    pagination_class = ListPagination
-    queryset = Order.objects.select_related('client__profile', 'delivery__courier').prefetch_related('items__product')
+    queryset = (
+        Order.objects.select_related('client__profile', 'delivery__courier')
+        .prefetch_related('items__product')
+    )
     serializer_class = OrderSerializer
+    pagination_class = ListPagination
     permission_classes = [AdminWrites]
+
+    filterset_fields = {
+        'id': ['exact'],
+        'status': ['exact'],
+        'total_price': ['exact'],
+        'client__username': ['icontains'],
+        'client__profile__phone': ['icontains'],
+        'delivery_adress': ['icontains'],
+        'comment': ['icontains'],
+    }
 
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -163,7 +214,33 @@ class OrderViewSet(viewsets.ModelViewSet):
             return filter_by_selected_user(queryset, self.request)
         if is_courier(user):
             return queryset.filter(delivery__courier=user)
-        return queryset.filter(client=user).annotate(payment_status=F('payment__status')).order_by('-id')
+
+        queryset = queryset.filter(client=user)
+        queryset = queryset.annotate(payment_status=F('payment__status'))
+        return queryset.order_by('-id')
+
+    @action(detail=False, methods=['GET', 'POST'], permission_classes=[IsAuthenticated])
+    def cart(self, request):
+        if request.user.is_superuser or is_courier(request.user):
+            raise PermissionDenied('Корзина доступна только клиенту.')
+
+        if request.method == 'POST':
+            serializer = CheckoutItemSerializer(data=request.data, many=True)
+            serializer.is_valid(raise_exception=True)
+            request.session['cart'] = serializer.validated_data
+            return Response(status=204)
+
+        items = request.session.get('cart', [])
+        products = Product.objects.in_bulk([item['product'] for item in items])
+        cart = []
+        for item in items:
+            product = products.get(item['product'])
+            if product:
+                cart.append({
+                    'id': product.id, 'name': product.name, 'price': str(product.price),
+                    'stock': int(product.stock_quantity), 'quantity': item['quantity'],
+                })
+        return Response(cart)
 
     @action(detail=False, methods=['POST'], permission_classes=[IsAuthenticated])
     def checkout(self, request):
@@ -173,9 +250,10 @@ class OrderViewSet(viewsets.ModelViewSet):
 
         serializer = CheckoutSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        data = serializer.validated_data.copy()
+        data = serializer.validated_data
+
         quantities = {}
-        for item in data.pop('items'):
+        for item in data['items']:
             product_id = item['product']
             quantities[product_id] = quantities.get(product_id, 0) + item['quantity']
 
@@ -191,7 +269,14 @@ class OrderViewSet(viewsets.ModelViewSet):
             total += product.price * quantity
 
         total = OrderSerializer().fields['total_price'].run_validation(total)
-        order = Order.objects.create(user=user, client=user, total_price=total, **data)
+        order = Order.objects.create(
+            user=user,
+            client=user,
+            delivery_adress=data['delivery_adress'],
+            comment=data['comment'],
+            total_price=total,
+        )
+
         for product in products:
             quantity = quantities[product.id]
             product.stock_quantity -= quantity
@@ -199,6 +284,7 @@ class OrderViewSet(viewsets.ModelViewSet):
             OrderItem.objects.create(order=order, product=product, quantity=quantity, price_at_time=product.price)
 
         Payment.objects.create(user=user, order=order, amount=total, payment_method=Payment.PaymentMethod.cash)
+        request.session.pop('cart', None)
 
         return Response({'id': order.id}, status=201)
 
@@ -242,13 +328,17 @@ class OrderViewSet(viewsets.ModelViewSet):
 
 
 class OrderItemViewSet(viewsets.ModelViewSet):
-    filterset_fields = {
-        'product__name': ['icontains'], 'quantity': ['exact'], 'price_at_time': ['exact'], 'order__id': ['exact'],
-    }
-    pagination_class = ListPagination
     queryset = OrderItem.objects.all()
     serializer_class = OrderItemSerializer
+    pagination_class = ListPagination
     permission_classes = [AdminWrites]
+
+    filterset_fields = {
+        'product__name': ['icontains'],
+        'quantity': ['exact'],
+        'price_at_time': ['exact'],
+        'order__id': ['exact'],
+    }
 
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -267,13 +357,20 @@ class OrderItemViewSet(viewsets.ModelViewSet):
 
 
 class DeliveryViewSet(viewsets.ModelViewSet):
-    filterset_fields = {
-        'id': ['exact'], 'order__id': ['exact'], 'delivery_status': ['exact'], 'courier__username': ['icontains'],
-    }
-    pagination_class = ListPagination
-    queryset = Delivery.objects.select_related('order__client__profile').prefetch_related('order__items__product')
+    queryset = (
+        Delivery.objects.select_related('order__client__profile')
+        .prefetch_related('order__items__product')
+    )
     serializer_class = DeliverySerializer
+    pagination_class = ListPagination
     permission_classes = [AdminWrites]
+
+    filterset_fields = {
+        'id': ['exact'],
+        'order__id': ['exact'],
+        'delivery_status': ['exact'],
+        'courier__username': ['icontains'],
+    }
 
     def get_permissions(self):
         if self.action in ('update', 'partial_update'):
@@ -301,14 +398,19 @@ class DeliveryViewSet(viewsets.ModelViewSet):
 
 
 class PaymentViewSet(viewsets.ModelViewSet):
-    filterset_fields = {
-        'id': ['exact'], 'order__id': ['exact'], 'amount': ['exact'], 'payment_method': ['exact'],
-        'status': ['exact'], 'payment_date': ['gte', 'lt'],
-    }
-    pagination_class = ListPagination
     queryset = Payment.objects.all()
     serializer_class = PaymentSerializer
+    pagination_class = ListPagination
     permission_classes = [AdminWrites]
+
+    filterset_fields = {
+        'id': ['exact'],
+        'order__id': ['exact'],
+        'amount': ['exact'],
+        'payment_method': ['exact'],
+        'status': ['exact'],
+        'payment_date': ['gte', 'lt'],
+    }
 
     def get_queryset(self):
         queryset = super().get_queryset()

@@ -1,8 +1,16 @@
 from rest_framework import serializers
 from django.contrib.auth.models import User
-from django.db.models import Q
 
-from delivery.models import Category, Delivery, Order, OrderItem, Payment, Product, ProductPicture, Profile
+from delivery.models import (
+    Category,
+    Delivery,
+    Order,
+    OrderItem,
+    Payment,
+    Product,
+    ProductPicture,
+    Profile,
+)
 from delivery.permissions import is_courier
 
 
@@ -22,7 +30,7 @@ def with_request_author(validated_data, context):
 class ProfileSerializer(serializers.ModelSerializer):
     username = serializers.CharField(source='user.username', read_only=True, default=None)
     role_name = serializers.SerializerMethodField()
-    email = serializers.EmailField(source='user.email', read_only=True, default=None)
+    email = serializers.EmailField(source='user.email', required=False, allow_blank=True, max_length=254)
     date_joined = serializers.DateTimeField(source='user.date_joined', read_only=True, default=None)
 
     def get_role_name(self, profile):
@@ -42,6 +50,21 @@ class ProfileSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         return super().create(with_request_author(validated_data, self.context))
+
+    def update(self, instance, validated_data):
+        instance.name = validated_data.get('name', instance.name)
+        instance.phone = validated_data.get('phone', instance.phone)
+        instance.role = validated_data.get('role', instance.role)
+        instance.bonus_points = validated_data.get('bonus_points', instance.bonus_points)
+        instance.is_available = validated_data.get('is_available', instance.is_available)
+        instance.save()
+
+        user_data = validated_data.get('user', {})
+        if instance.user and 'email' in user_data:
+            instance.user.email = user_data['email']
+            instance.user.save(update_fields=['email'])
+
+        return instance
 
     def validate(self, attrs):
         if self.instance is None and Profile.objects.filter(user=self.context['request'].user).exists():
@@ -149,17 +172,11 @@ class DeliverySerializer(serializers.ModelSerializer):
     def get_fields(self):
         fields = super().get_fields()
         request = self.context.get('request')
-        if not request or request.user.is_superuser:
-            return fields
 
-        orders = Q(client=request.user)
-        couriers = Q(id=request.user.id)
-        if isinstance(self.instance, Delivery):
-            orders |= Q(id=self.instance.order_id)
-            couriers |= Q(id=self.instance.courier_id)
+        if request and not request.user.is_superuser:
+            fields['order'].read_only = True
+            fields['courier'].read_only = True
 
-        fields['order'].queryset = Order.objects.filter(orders)
-        fields['courier'].queryset = User.objects.filter(couriers)
         return fields
 
     def create(self, validated_data):
