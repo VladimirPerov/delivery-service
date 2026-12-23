@@ -142,6 +142,7 @@ class OrderItemSerializer(serializers.ModelSerializer):
 
 
 class DeliverySerializer(serializers.ModelSerializer):
+    courier_username = serializers.CharField(source='courier.username', read_only=True, default=None)
     delivery_adress = serializers.CharField(source='order.delivery_adress', read_only=True, default=None)
     comment = serializers.CharField(source='order.comment', read_only=True, default='')
     client_phone = serializers.CharField(source='order.client.profile.phone', read_only=True, default=None)
@@ -157,15 +158,21 @@ class DeliverySerializer(serializers.ModelSerializer):
                         'Курьер может изменить только статус доставки.'
                     )
 
-        courier = attrs.get('courier')
+        if self.instance:
+            order = attrs.get('order', self.instance.order)
+            courier = attrs.get('courier', self.instance.courier)
+            if order == self.instance.order and courier == self.instance.courier:
+                return attrs
+        else:
+            courier = attrs.get('courier')
 
         if courier:
-            current_id = self.instance.courier_id if self.instance else None
-
-            if courier.id != current_id and not is_courier(courier):
+            if not is_courier(courier):
                 raise serializers.ValidationError({
                     'courier': 'Выберите пользователя с ролью курьера.'
                 })
+            if not courier.profile.is_available:
+                raise serializers.ValidationError({'courier': 'Курьер сейчас недоступен.'})
 
         return attrs
 

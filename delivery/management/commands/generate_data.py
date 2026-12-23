@@ -51,7 +51,7 @@ class Command(BaseCommand):
             profile.phone = f'+79{fake.random_number(digits=9, fix_len=True)}'
             if (i + 1) % 10 == 0:
                 profile.role = Profile.Role.courier
-                profile.is_available = True
+                profile.is_available = (i + 1) % 100 == 0
                 couriers.append(user)
             else:
                 profile.role = Profile.Role.client

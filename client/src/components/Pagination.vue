@@ -6,7 +6,7 @@ const props = defineProps({
   total: Number,
 });
 const emit = defineEmits(['change']);
-const pagesCount = computed(() => Math.ceil(props.total / 10));
+const pagesCount = computed(() => Math.ceil(props.total / 12));
 </script>
 
 <template>

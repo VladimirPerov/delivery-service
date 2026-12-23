@@ -34,12 +34,14 @@ function openImageModal(url) {
   activeImageModalUrl.value = url;
 }
 
-async function categoryEditPictureChange() {
-  categoryEditImageUrl.value = URL.createObjectURL(categoryEditPictureRef.value.files[0]);
+function categoryEditPictureChange() {
+  const file = categoryEditPictureRef.value.files[0];
+  categoryEditImageUrl.value = file ? URL.createObjectURL(file) : null;
 }
 
-async function categoryAddPictureChange() {
-  categoryAddImageUrl.value = URL.createObjectURL(categoriesPictureRef.value.files[0]);
+function categoryAddPictureChange() {
+  const file = categoriesPictureRef.value.files[0];
+  categoryAddImageUrl.value = file ? URL.createObjectURL(file) : null;
 }
 
 async function fetchCategories(newPage = page.value) {

@@ -617,8 +617,18 @@ class DeliveryViewSetTestCase(TestCase):
         assert self.client.post("/api/deliveries/", request_data, format="json").status_code == 400
         courier.profile.role = Profile.Role.courier
         courier.profile.save(update_fields=['role'])
+        assert self.client.post("/api/deliveries/", request_data, format="json").status_code == 400
+        courier.profile.is_available = True
+        courier.profile.save(update_fields=['is_available'])
         r = self.client.post("/api/deliveries/", request_data, format="json")
         assert r.status_code == status.HTTP_201_CREATED
+
+    def test_available_couriers(self):
+        available, unavailable = baker.make(User, _quantity=2)
+        Profile.objects.filter(user__in=[available, unavailable]).update(role=Profile.Role.courier)
+        Profile.objects.filter(user=available).update(is_available=True)
+        r = self.client.get('/api/users/', {'profile__role': 2, 'profile__is_available': 'true'})
+        assert [user['id'] for user in r.json()] == [available.id]
 
     def test_update_delivery(self):
         delivery = baker.make(Delivery)

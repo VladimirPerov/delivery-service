@@ -2,7 +2,7 @@
 import axios from 'axios';
 import ColumnFilters from '@/components/ColumnFilters.vue';
 import Pagination from '@/components/Pagination.vue';
-import { computed, nextTick, onBeforeMount, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeMount, onBeforeUnmount, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import useProfileStore from '@/stores/profileStore';
 import useCartStore from '@/stores/cartStore';
@@ -66,7 +66,6 @@ const productEditPreviewUrls = ref([]);
 const activeImageModalUrls = ref([]);
 const activeImageModalIndex = ref(0);
 const isImageModalOpen = ref(false);
-const imageModalRef = ref(null);
 
 function getProductPictures(product) {
   return (product.pictures || []).map(picture => picture.picture).filter(Boolean);
@@ -92,13 +91,11 @@ function onEditPicturesChange(event) {
   updatePreviews(event, productEditPreviewUrls);
 }
 
-async function openImageModal(urls, index = 0) {
+function openImageModal(urls, index = 0) {
   if (!urls.length) return;
   activeImageModalUrls.value = [...urls];
   activeImageModalIndex.value = index;
   isImageModalOpen.value = true;
-  await nextTick();
-  imageModalRef.value?.focus();
 }
 
 function closeImageModal() {
@@ -471,7 +468,7 @@ watch(filters, () => fetchProducts(1));
       </div>
     </div>
     <Teleport to="body">
-      <div v-if="isImageModalOpen" ref="imageModalRef" class="product-lightbox" role="dialog" aria-modal="true" aria-label="Просмотр фотографий продукта" tabindex="-1" @click.self="closeImageModal" @keydown.esc.prevent.stop="closeImageModal" @keydown.left.prevent.stop="showAdjacentImage(-1)" @keydown.right.prevent.stop="showAdjacentImage(1)">
+      <div v-if="isImageModalOpen" class="product-lightbox" role="dialog" aria-modal="true" aria-label="Просмотр фотографий продукта" @click.self="closeImageModal">
         <button type="button" class="product-lightbox-close" aria-label="Закрыть предпросмотр" @click="closeImageModal">&times;</button>
         <div class="product-lightbox-content">
           <button v-if="activeImageModalUrls.length > 1" type="button" class="product-lightbox-arrow" aria-label="Предыдущее фото" @click="showAdjacentImage(-1)">‹</button>

@@ -47,7 +47,7 @@ from delivery.serializers import (
 
 
 class ListPagination(PageNumberPagination):
-    page_size = 10
+    page_size = 12
 
     def paginate_queryset(self, queryset, request, view=None):
         if 'page' not in request.query_params:
@@ -81,6 +81,7 @@ class UserViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
 
     filterset_fields = {
         'profile__role': ['exact'],
+        'profile__is_available': ['exact'],
     }
 
     def get_queryset(self):
@@ -358,7 +359,7 @@ class OrderItemViewSet(viewsets.ModelViewSet):
 
 class DeliveryViewSet(viewsets.ModelViewSet):
     queryset = (
-        Delivery.objects.select_related('order__client__profile')
+        Delivery.objects.select_related('order__client__profile', 'courier')
         .prefetch_related('order__items__product')
     )
     serializer_class = DeliverySerializer

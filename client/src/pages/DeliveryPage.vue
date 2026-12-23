@@ -30,6 +30,7 @@ const stats = ref(null);
 const deliveries = ref([]);
 const orders = ref([]);
 const couriers = ref([]);
+const unavailableCourier = ref(null);
 
 const deliveryToAdd = ref({
   order: null,
@@ -69,7 +70,7 @@ async function fetchOrders() {
 }
 
 async function fetchCouriers() {
-  const r = await axios.get("/api/users/", { params: { profile__role: 2 } });
+  const r = await axios.get("/api/users/", { params: { profile__role: 2, profile__is_available: true } });
   couriers.value = r.data;
 }
 
@@ -79,7 +80,12 @@ async function onDeliveryAdd() {
     assigned_at: deliveryToAdd.value.assigned_at ? new Date(deliveryToAdd.value.assigned_at).toISOString() : null,
     arrival_time: deliveryToAdd.value.arrival_time ? new Date(deliveryToAdd.value.arrival_time).toISOString() : null
   };
-  await axios.post("/api/deliveries/", payload);
+  try {
+    await axios.post("/api/deliveries/", payload);
+  } catch {
+    alert("Не удалось добавить доставку");
+    return;
+  }
   alert("Доставка добавлена");
   deliveryToAdd.value = {
     order: null,
@@ -92,6 +98,10 @@ async function onDeliveryAdd() {
 }
 
 function onDeliveryEditClick(delivery) {
+  unavailableCourier.value = null;
+  if (delivery.courier && !couriers.value.some(c => c.id === delivery.courier)) {
+    unavailableCourier.value = delivery;
+  }
   deliveryToEdit.value = {
     ...delivery,
     assigned_at: formatDateForInput(delivery.assigned_at),
@@ -108,8 +118,11 @@ async function onUpdateDelivery() {
   try {
     await axios.patch(`/api/deliveries/${deliveryToEdit.value.id}/`, payload);
   } catch (error) {
-    if (error.response?.status !== 403) throw error;
-    window.alert(error.response.data.detail);
+    if (error.response?.status === 403) {
+      alert(error.response.data.detail);
+    } else {
+      alert("Не удалось изменить доставку");
+    }
     return;
   }
   alert("Доставка изменена");
@@ -121,12 +134,6 @@ async function onRemoveClick(delivery) {
   await axios.delete(`/api/deliveries/${delivery.id}/`);
   if (deliveries.value.length === 1 && page.value > 1) page.value--;
   await fetchDeliveries();
-}
-
-function getCourierName(courierId) {
-  const courier = couriers.value.find(c => c.id === courierId);
-  if (!courier) return courierId ? `Пользователь #${courierId}` : "Не назначен";
-  return courier.username || courier.first_name || `Курьер #${courier.id}`;
 }
 
 onBeforeMount(async () => {
@@ -165,7 +172,7 @@ watch([selectedUser, filters], () => fetchDeliveries(1));
             <select class="form-select" v-model="deliveryToAdd.courier" id="newCourier">
               <option :value="null">Не назначен</option>
               <option :value="c.id" v-for="c in couriers" :key="c.id">
-                {{ c.username || c.first_name || `Пользователь #${c.id}` }}
+                {{ c.username || `Пользователь #${c.id}` }}
               </option>
             </select>
             <label for="newCourier">Курьер</label>
@@ -233,7 +240,7 @@ watch([selectedUser, filters], () => fetchDeliveries(1));
             <span v-if="item.order"> (Заказ #{{ item.order }})</span> — 
             <span class="badge bg-info text-dark">{{ statuses[item.delivery_status] || item.delivery_status }}</span>
             <div v-if="isSuperuser" class="text-muted small">
-              Курьер: {{ getCourierName(item.courier) }}
+              Курьер: {{ item.courier_username || 'Не назначен' }}
             </div>
             <div v-if="item.delivery_adress" class="text-muted small">Адрес: {{ item.delivery_adress }}</div>
             <div v-if="item.client_phone" class="text-muted small">Телефон: {{ item.client_phone }}</div>
@@ -296,8 +303,11 @@ watch([selectedUser, filters], () => fetchDeliveries(1));
               <div class="form-floating">
                 <select class="form-select" v-model="deliveryToEdit.courier" id="editCourier">
                   <option :value="null">Не назначен</option>
+                  <option v-if="unavailableCourier" :value="unavailableCourier.courier" disabled>
+                    {{ unavailableCourier.courier_username }} (недоступен)
+                  </option>
                   <option :value="c.id" v-for="c in couriers" :key="c.id">
-                    {{ c.username || c.first_name || `Пользователь #${c.id}` }}
+                    {{ c.username || `Пользователь #${c.id}` }}
                   </option>
                 </select>
                 <label for="editCourier">Курьер</label>

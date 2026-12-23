@@ -99,7 +99,7 @@ function onOrderEditClick(order) {
 async function onAssignClick(order) {
   deliveryToAdd.value = { order: order.id, courier: null };
   try {
-    const r = await axios.get("/api/users/", { params: { profile__role: 2 } });
+    const r = await axios.get("/api/users/", { params: { profile__role: 2, profile__is_available: true } });
     couriers.value = r.data;
   } catch {
     alert("Не удалось загрузить список курьеров");
@@ -115,8 +115,8 @@ async function onAssignCourier() {
       ...deliveryToAdd.value,
       assigned_at: new Date().toISOString()
     });
-  } catch {
-    alert("Не удалось назначить курьера");
+  } catch (error) {
+    alert(error.response?.data?.courier?.[0] || "Не удалось назначить курьера");
     return;
   } finally {
     savingDelivery.value = false;
@@ -142,7 +142,7 @@ async function onRemoveClick(order) {
 function getClientName(clientId) {
   const user = users.value.find(u => u.id === clientId);
   if (!user) return "Клиент не указан";
-  return user.username || user.first_name || `Пользователь #${user.id}`;
+  return user.username || `Пользователь #${user.id}`;
 }
 
 onBeforeMount(async () => {
@@ -167,7 +167,7 @@ watch([selectedUser, filters], () => fetchOrders(1));
             <select class="form-select" v-model="orderToAdd.client" id="newClient">
               <option :value="null">Без клиента</option>
               <option :value="u.id" v-for="u in users" :key="u.id">
-                {{ u.username || u.first_name || `Пользователь #${u.id}` }}
+                {{ u.username || `Пользователь #${u.id}` }}
               </option>
             </select>
             <label for="newClient">Клиент</label>
@@ -342,7 +342,7 @@ watch([selectedUser, filters], () => fetchOrders(1));
                 <select class="form-select" v-model="orderToEdit.client" id="editClient">
                   <option :value="null">Без клиента</option>
                   <option :value="u.id" v-for="u in users" :key="u.id">
-                    {{ u.username || u.first_name || `Пользователь #${u.id}` }}
+                    {{ u.username || `Пользователь #${u.id}` }}
                   </option>
                 </select>
                 <label for="editClient">Клиент</label>
